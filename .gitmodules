@@ -1,0 +1,14 @@
+[submodule "四足机器人/zsl_deploy"]
+	path = 四足机器人/zsl_deploy
+	url = https://github.com/tangyang0/zsl_deploy.git
+[submodule "四足机器人/robot_lab"]
+	path = 四足机器人/robot_lab
+	url = https://github.com/fan-ziqi/robot_lab.git
+	shallow = true
+[submodule "固定双臂/wall-x"]
+	path = 固定双臂/wall-x
+	url = https://github.com/X-Square-Robot/wall-x.git
+[submodule "轮式双臂/wall-x"]
+	path = 轮式双臂/wall-x
+	url = https://github.com/X-Square-Robot/wall-x.git
+	shallow = true
