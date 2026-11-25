@@ -35,11 +35,14 @@ class Navigation(Protocol):
     ) -> ActionChunk | None: ...  # 目标已下发时等待新反馈
 
 
+PouringDecision = ActionChunk | Literal["complete"] | None
+
+
 class PouringController(Protocol):
     def step(
         self, context: StageContext, observation: Observation, measurements: Measurements
-    ) -> ActionChunk:
-        """按 context.trial.target_ml 和有效液量观测生成倾倒动作。"""
+    ) -> PouringDecision:
+        """返回倾倒动作、完成信号或 None（等待观测）。"""
         ...
 
 
@@ -82,6 +85,8 @@ class CompletionChecker:
         guards = ("held", "transport_pose") if navigation else ("base_stopped",)
         if stage == Stage.POUR:
             guards += ("cylinder_stable_b",)
+            if "pour_finished" not in flags:
+                flags = {**flags, "pour_finished": False}
         if any(flags.get(key) is not True for key in guards):
             return evidence("unknown", "等待动作前提确认")
         required = REQUIRED[stage]

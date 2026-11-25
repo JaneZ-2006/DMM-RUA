@@ -44,6 +44,12 @@ python3 -B -m agent
 
 `GO_B` 和 `GO_A` 各下发一次当前阶段的地图目标。地图定位用于判断位置和朝向，里程计用于确认实际位移和持续停稳。默认到位容差为 5 cm、0.10 rad，停稳窗口为 0.25 秒。交接时取消底盘目标并确认停稳。`python3 -B -m agent` 使用模拟底盘反馈走同一套判定逻辑。[底盘控制文档](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/control-module) · [导航管理文档](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/navigation-module)
 
+### 定量倒液接入
+
+`QuantitativePouringController` 根据带时间戳的量筒体积估计流量，接近目标时降低倾角，并用 `当前体积 + 流量 × 有效延迟 + 残滴量` 判断回正时机。收到回正和停流反馈后，欠量超过默认的 0.5 mL 时以小倾角补倒一次，最终记录稳定读数。[倒液控制器](agent/pouring.py) · [倒液设计](docs/DESIGN.md#5-定量倒液闭环)
+
+真机感知提供 `Measurements.volume_ml`、`bottle_upright` 和 `volume_stable`，由控制器决定何时给出 `pour_finished`。SDK 将 `PourTilt.angle_rad` 映射为相对于瓶身直立姿态的倾角，0 表示回正，并在运动中保持瓶口对准量筒。有效延迟、残滴量和倾角参数需要实测标定。离线演示使用模拟倾倒和残滴反馈。
+
 ## 作业要求
 
 - **自主执行，底盘必须实际移动**；遥操作仅用于数据采集与调试。技术路线开放，课程建议采用智能体方案。

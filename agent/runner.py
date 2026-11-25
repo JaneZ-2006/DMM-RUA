@@ -1,7 +1,7 @@
 """取瓶量液的同步控制循环。所有时钟使用 monotonic 秒。"""
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from time import monotonic, sleep
 from typing import Callable
 
@@ -39,14 +39,12 @@ class TrialRunner:
     events: list[dict] = field(default_factory=list, init=False)
 
     def _action(
-        self, ctx: StageContext, obs: Observation, measures: Measurements
+        self, ctx: StageContext, obs: Observation
     ) -> ActionChunk | None:
         source = STAGE_PLAN[ctx.stage][0]
         if source == "navigation":
             destination = "B" if ctx.stage == Stage.GO_B else "A"
             return self.navigation.step(ctx, destination, obs)
-        if source == "pouring":
-            return self.pouring.step(ctx, obs, measures)
         instruction = INSTRUCTIONS[ctx.stage].format(color=ctx.trial.color)
         return self.policy.predict(ctx, instruction, obs)
 
@@ -103,6 +101,14 @@ class TrialRunner:
                     if evidence.status != "failed" and min(stamps) <= last_action_at:
                         sleep(self.poll_s)
                         continue
+                    action = None
+                    if ctx.stage == Stage.POUR and evidence.status == "in_progress":
+                        decision = self.pouring.step(ctx, obs, measures)
+                        if decision == "complete":
+                            finished = replace(measures, features={**measures.features, "pour_finished": True})
+                            evidence = self.checker.assess(ctx, obs, finished)
+                        else:
+                            action = decision
                     if evidence.status != "in_progress":
                         self._record(ctx, start, evidence.status, reason=evidence.reason,
                                      volume_ml=measures.volume_ml)
@@ -117,7 +123,8 @@ class TrialRunner:
                     if paused:
                         self.arbiter.handover(ctx)
                         paused = False
-                    action = self._action(ctx, obs, measures)
+                    if ctx.stage != Stage.POUR:
+                        action = self._action(ctx, obs)
                     if action is not None:
                         if monotonic() - min(stamps) > self.max_age_s:
                             raise TimeoutError("动作生成时观测已过期")
