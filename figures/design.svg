@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1200" viewBox="0 0 1800 1200" role="img" aria-labelledby="title desc">
-<title id="title">量子一号 Pro 取瓶量液：WALL-OSS-0.5 混合控制架构</title>
-<desc id="desc">确定性任务状态机调度 WALL-OSS-0.5、底盘导航和定量倒液控制器。感知与完成检查构成反馈闭环；执行仲裁器通过统一 SDK 控制机器人。右侧为离线训练、wall-x 训练与部署和测试证据记录。</desc>
+<title id="title">量子一号 Pro 取瓶量液：WALL-OSS-1.0 混合控制架构</title>
+<desc id="desc">确定性任务状态机调度 WALL-OSS-1.0、底盘导航和定量倒液控制器。感知与完成检查构成反馈闭环；执行仲裁器通过统一 SDK 控制机器人。右侧为离线训练、wall-x 训练与部署和测试证据记录。</desc>
 <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L9,5 L1,9 Z" fill="#172B42"/></marker><marker id="teal" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L9,5 L1,9 Z" fill="#167D8D"/></marker></defs>
 <g font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
 <rect x="0" y="0" width="1800" height="1200" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2"/>
 <text x="60" y="64" font-size="42" fill="#172B42" font-weight="700">取瓶量液 · 初步系统架构</text>
-<text x="60" y="105" font-size="24" fill="#5D6D7E" font-weight="400">Quantum X1 Pro  /  WALL-OSS-0.5 操作策略 + 确定性任务管理 + 接收端体积闭环</text>
+<text x="60" y="105" font-size="24" fill="#5D6D7E" font-weight="400">Quantum X1 Pro  /  WALL-OSS-1.0 操作策略 + 确定性任务管理 + 接收端体积闭环</text>
 <text x="1484" y="65" font-size="22" fill="#5D6D7E" font-weight="700">DESIGN v0.2</text>
 <text x="1500" y="103" font-size="21" fill="#5D6D7E" font-weight="400">2026.11.17</text>
 <rect x="60" y="133" width="1680" height="64" rx="12" fill="#F4F7FA" stroke="#F4F7FA" stroke-width="2"/>
@@ -35,7 +35,7 @@
 <text x="84" y="686" font-size="21" fill="#5D6D7E" font-weight="400">机器人状态 / 定位 / 速度</text>
 <rect x="480" y="505" width="260" height="210" rx="14" fill="#F3F6FC" stroke="#D6DEE6" stroke-width="2"/>
 <rect x="480" y="520" width="5" height="180" rx="2" fill="#315DA8"/>
-<text x="504" y="548" font-size="25" fill="#315DA8" font-weight="700">WALL-OSS-0.5</text>
+<text x="504" y="548" font-size="25" fill="#315DA8" font-weight="700">WALL-OSS-1.0</text>
 <text x="504" y="587" font-size="21" fill="#5D6D7E" font-weight="400">抓取 / 运输姿态</text>
 <text x="504" y="620" font-size="21" fill="#5D6D7E" font-weight="400">瓶口对准 / 退开</text>
 <text x="504" y="653" font-size="21" fill="#5D6D7E" font-weight="400">回到 A 后归位</text>
@@ -69,7 +69,7 @@
 <text x="1424" y="400" font-size="21" fill="#5D6D7E" font-weight="400">任务微调 → 权重与统计量</text>
 <path d="M1424 428 H1716" fill="none" stroke="#5D6D7E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="1424" y="470" font-size="24" fill="#172B42" font-weight="700">wall-x 训练与部署</text>
-<text x="1424" y="510" font-size="21" fill="#5D6D7E" font-weight="400">WALL-OSS-0.5 权重</text>
+<text x="1424" y="510" font-size="21" fill="#5D6D7E" font-weight="400">WALL-OSS-1.0 权重</text>
 <text x="1424" y="545" font-size="21" fill="#5D6D7E" font-weight="400">LeRobot 数据 / 归一化</text>
 <text x="1424" y="580" font-size="21" fill="#5D6D7E" font-weight="400">模型服务 → SDK Adapter</text>
 <text x="1424" y="646" font-size="21" fill="#AF6C19" font-weight="700">平台适配须先验收</text>

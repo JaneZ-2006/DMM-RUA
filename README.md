@@ -10,7 +10,33 @@
 | 2 | 红色 | 30 mL |
 | 3 | 绿色 | 20 mL |
 
+局部操作策略计划采用 **WALL-OSS-1.0**。Agent 已可离线运行固定试次，按观测推进状态、选择技能并仲裁动作。当前演示使用脚本反馈，模型权重和真机 SDK 仍待联调。版本选型与整体架构见 [系统设计](docs/DESIGN.md)和[架构图](figures/design.svg)。
+
 详细规则、评分标准与开发资料见 [requirements.md](requirements.md)。
+
+## Agent 代码与离线运行
+
+| 文件 | 职责与接入点 |
+| --- | --- |
+| [agent/runner.py](agent/runner.py) | 上层调度入口。`TrialRunner.run_sequence()` 负责三次试验的顺序和复位确认，`run_trial()` 负责单次任务。 |
+| [agent/task.py](agent/task.py) | `TRIALS` 定义固定试次，`STAGE_PLAN` 列出每个阶段的动作来源和成功后的下一阶段。`TaskFSM.advance()` 接收完成证据，决定是否转移。 |
+| [agent/skills.py](agent/skills.py) | wall-x 从 `WallXPolicy.predict()` 接入。导航、倒液和感知分别实现 `Navigation.step()`、`PouringController.step()` 和 `Perception.measure()`。`CompletionChecker.assess()` 根据观测和测量结果生成阶段证据。 |
+| [agent/execution.py](agent/execution.py) | `ActionArbiter` 负责阶段间的控制权交接和动作审核。`QuantumSDKAdapter` 提供读取观测、发送动作和停止执行的接口。 |
+| [agent/contracts.py](agent/contracts.py) | 定义试次、阶段、观测和测量值等共享类型。动作块 `ActionChunk` 与完成证据 `StageEvidence` 都携带试次、阶段和执行编号。 |
+
+以瓶口对准（`ALIGN`）为例，按设计，调度器调用 `WallXPolicy.predict()` 生成动作块，经 `ActionArbiter.submit()` 审核后交给 `QuantumSDKAdapter.send()` 输出。随后读取新观测并检查对准证据。证据满足条件后，状态机进入 `POUR`，仲裁器将机械臂控制权交给倒液控制器。各阶段的执行方和转移条件见[单次任务状态表](docs/DESIGN.md#单次任务状态表)。
+
+在仓库根目录使用 Python 3.10 或更高版本运行三次离线演示。演示仅依赖标准库，脚本按试次模拟复位、模型输出和机器人反馈。每行 JSON 记录试次、阶段、执行编号、耗时和事件，阶段完成时含模拟体积读数。
+
+```bash
+python3 -B -m agent
+```
+
+接入实际模块时，用各模块实例装配 `TrialRunner`，调用 `run_sequence()`。默认逐次提示组员确认复位，离线装配示例见 [agent/demo.py](agent/demo.py)。
+
+- **模型**接入已加载适配器的 `predict_batch`，并提供与检查点匹配的观测编码函数。每轮提交预测轨迹的首步，再读取新观测。当前签名对应本地 wall-x 的批推理接口，1.0 权重和动作映射仍需验证。
+- **感知、导航与倒液**按当前阶段提供观测和动作。完成判据字段见 [agent/skills.py](agent/skills.py) 的 `REQUIRED`。布尔假表示尚未达成，缺失表示未知；`volume_ml` 表示量筒实测体积。SDK 反馈可用单调递增的 `progress_count` 报告阶段内的实际进展，连续停滞超过 60 秒结束本次试验。
+- **SDK**绑定观测读取、动作检查、动作下发和停止四个回调。动作检查覆盖整个动作块的维度、单位和限幅，停止回调需在清空队列并确认停止后返回。回调和模型调用应有通信超时，观测时间戳使用本机单调时钟。离线默认观测有效期为 1 秒、轮询间隔为 0.05 秒（演示为 0）、可恢复抓取失败最多重试一次，可在装配时调整。
 
 ## 作业要求
 
