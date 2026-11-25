@@ -32,7 +32,7 @@ class WallXPolicy:
 class Navigation(Protocol):
     def step(
         self, context: StageContext, destination: Literal["A", "B"], observation: Observation
-    ) -> ActionChunk: ...
+    ) -> ActionChunk | None: ...  # 目标已下发时等待新反馈
 
 
 class PouringController(Protocol):

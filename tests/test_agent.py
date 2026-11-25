@@ -1,10 +1,11 @@
 """检查离线控制链、迟到动作以及观测丢失时的控制权。"""
 
 import unittest
+from collections import deque
 from dataclasses import replace
 
 from agent.contracts import ActionChunk, Stage
-from agent.demo import build_runner
+from agent.demo import DEMO_GOALS, build_runner
 from agent.task import STAGE_PLAN, TRIALS
 
 
@@ -19,6 +20,49 @@ class AgentTests(unittest.TestCase):
                          and e["event"] == "complete"]
             self.assertEqual([e["stage"] for e in completed], [s.value for s in STAGE_PLAN])
             self.assertEqual(completed[-1]["volume_ml"], trial.target_ml)
+            navigation_actions = [e["stage"] for e in runner.events if e["trial"] == trial.number
+                                  and e["event"] == "action" and e["source"] == "navigation"]
+            self.assertEqual(navigation_actions, [Stage.GO_B.value, Stage.GO_A.value])
+
+    def test_navigation_requires_displacement_heading_and_stop(self):
+        runner = build_runner()
+        move_to = runner.navigation.move_to
+        read_feedback = runner.navigation.read_feedback
+        assess = runner.checker.assess
+        frames = deque()
+        statuses = []
+        a, b = DEMO_GOALS["A"], DEMO_GOALS["B"]
+        stopped = (0.0, 0.0, 0.0)
+
+        def move(goal):
+            if goal == b:
+                frames.extend([
+                    (b, a[:2], stopped),
+                    ((b[0], b[1], b[2] - 0.5), b[:2], stopped),
+                    (b, b[:2], (0.0, 0.0, 0.2)),
+                    (b, b[:2], stopped),
+                ])
+            move_to(goal)
+
+        def feedback(include_map_pose):
+            sample = read_feedback(include_map_pose)
+            if frames:
+                pose, odom_xy, velocity = frames.popleft()
+                return replace(sample, map_pose=pose, odom_xy=odom_xy, velocity=velocity)
+            return sample
+
+        def assess_and_record(ctx, obs, measurements):
+            evidence = assess(ctx, obs, measurements)
+            if ctx.stage == Stage.GO_B:
+                statuses.append(evidence.status)
+            return evidence
+
+        runner.navigation.move_to = move
+        runner.navigation.read_feedback = feedback
+        runner.checker.assess = assess_and_record
+        runner.reset_ready(TRIALS[0])
+        self.assertEqual(runner.run_trial(TRIALS[0]).stage, Stage.DONE)
+        self.assertEqual(statuses, ["in_progress"] * 4 + ["complete"])
 
     def test_late_action_and_wrong_actuator(self):
         runner = build_runner()

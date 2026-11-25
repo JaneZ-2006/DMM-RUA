@@ -38,6 +38,12 @@ python3 -B -m agent
 - **感知、导航与倒液**按当前阶段提供观测和动作。完成判据字段见 [agent/skills.py](agent/skills.py) 的 `REQUIRED`。布尔假表示尚未达成，缺失表示未知；`volume_ml` 表示量筒实测体积。SDK 反馈可用单调递增的 `progress_count` 报告阶段内的实际进展，连续停滞超过 60 秒结束本次试验。
 - **SDK**绑定观测读取、动作检查、动作下发和停止四个回调。动作检查覆盖整个动作块的维度、单位和限幅，停止回调需在清空队列并确认停止后返回。回调和模型调用应有通信超时，观测时间戳使用本机单调时钟。离线默认观测有效期为 1 秒、轮询间隔为 0.05 秒（演示为 0）、可恢复抓取失败最多重试一次，可在装配时调整。
 
+### 底盘导航接入
+
+量子一号 Pro 进入 SDK 模式并启动已有地图的定位后，调用 `attach_quantum_navigation(runner, robot, {"A": pose_a, "B": pose_b})` 装配导航。两个停车位都用该地图下的 `(x, y, yaw)` 表示，单位为米和弧度。该函数切换内置导航和 `GLOBAL` 控制模式，保留既有的机械臂回调，并返回 `BaseNavigation` 实例供现场标定。[导航代码](agent/navigation.py)
+
+`GO_B` 和 `GO_A` 各下发一次当前阶段的地图目标。地图定位用于判断位置和朝向，里程计用于确认实际位移和持续停稳。默认到位容差为 5 cm、0.10 rad，停稳窗口为 0.25 秒。交接时取消底盘目标并确认停稳。`python3 -B -m agent` 使用模拟底盘反馈走同一套判定逻辑。[底盘控制文档](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/control-module) · [导航管理文档](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/navigation-module)
+
 ## 作业要求
 
 - **自主执行，底盘必须实际移动**；遥操作仅用于数据采集与调试。技术路线开放，课程建议采用智能体方案。

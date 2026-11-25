@@ -40,7 +40,7 @@ class TrialRunner:
 
     def _action(
         self, ctx: StageContext, obs: Observation, measures: Measurements
-    ) -> ActionChunk:
+    ) -> ActionChunk | None:
         source = STAGE_PLAN[ctx.stage][0]
         if source == "navigation":
             destination = "B" if ctx.stage == Stage.GO_B else "A"
@@ -97,8 +97,8 @@ class TrialRunner:
                         sleep(self.poll_s)
                         continue
                     count = obs.robot_state.get("progress_count", 0)
-                    if count > progress_count:
-                        progress_count = count
+                    if count > progress_count or measures.features.get("base_progress") is True:
+                        progress_count = max(progress_count, count)
                         last_progress = now
                     if evidence.status != "failed" and min(stamps) <= last_action_at:
                         sleep(self.poll_s)
@@ -118,11 +118,12 @@ class TrialRunner:
                         self.arbiter.handover(ctx)
                         paused = False
                     action = self._action(ctx, obs, measures)
-                    if monotonic() - min(stamps) > self.max_age_s:
-                        raise TimeoutError("动作生成时观测已过期")
-                    self.arbiter.submit(action)
-                    last_action_at = monotonic()
-                    self._record(ctx, start, "action", source=action.source, actuator=action.actuator)
+                    if action is not None:
+                        if monotonic() - min(stamps) > self.max_age_s:
+                            raise TimeoutError("动作生成时观测已过期")
+                        self.arbiter.submit(action)
+                        last_action_at = monotonic()
+                        self._record(ctx, start, "action", source=action.source, actuator=action.actuator)
                     sleep(self.poll_s)
         except Exception as exc:
             self._record(ctx, start, "failed", reason=f"{type(exc).__name__}: {exc}")
