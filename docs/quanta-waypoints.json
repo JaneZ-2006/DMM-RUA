@@ -1,0 +1,13 @@
+{
+  "robot": "xr-msi-ex001-642",
+  "map_name": "test",
+  "frame_id": "map",
+  "waypoints": {
+    "A": {
+      "x": 0.1194,
+      "y": -0.0560,
+      "yaw": -0.1114,
+      "captured_at": "2026-11-26T20:15:32+08:00"
+    }
+  }
+}

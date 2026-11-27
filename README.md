@@ -10,7 +10,7 @@
 | 2 | 红色 | 30 mL |
 | 3 | 绿色 | 20 mL |
 
-局部操作策略计划采用 **WALL-OSS-1.0**。Agent 已可离线运行固定试次，按观测推进状态、选择技能并仲裁动作。当前演示使用脚本反馈，模型权重和真机 SDK 仍待联调。版本选型与整体架构见 [系统设计](docs/DESIGN.md)和[架构图](figures/design.svg)。
+局部操作策略支持选择 **Wall-X** 或 **OpenPI EX001（π0.5）** 推理服务。Agent 已可离线运行固定试次，按观测推进状态、选择技能并仲裁动作。默认演示使用脚本反馈。版本选型与整体架构见 [系统设计](docs/DESIGN.md)和[架构图](figures/design.svg)。
 
 详细规则、评分标准与开发资料见 [requirements.md](requirements.md)。
 
@@ -20,11 +20,12 @@
 | --- | --- |
 | [agent/runner.py](agent/runner.py) | 上层调度入口。`TrialRunner.run_sequence()` 负责三次试验的顺序和复位确认，`run_trial()` 负责单次任务。 |
 | [agent/task.py](agent/task.py) | `TRIALS` 定义固定试次，`STAGE_PLAN` 列出每个阶段的动作来源和成功后的下一阶段。`TaskFSM.advance()` 接收完成证据，决定是否转移。 |
-| [agent/skills.py](agent/skills.py) | wall-x 从 `WallXPolicy.predict()` 接入。导航、倒液和感知分别实现 `Navigation.step()`、`PouringController.step()` 和 `Perception.measure()`。`CompletionChecker.assess()` 根据观测和测量结果生成阶段证据。 |
+| [agent/skills.py](agent/skills.py) | `VLAPolicy.predict()` 是局部操作策略入口。`Navigation.step()`、`PouringController.step()` 和 `Perception.measure()` 分别负责导航、倒液和感知。`CompletionChecker.assess()` 根据观测和测量结果生成阶段证据。 |
+| [agent/vla.py](agent/vla.py) | 选择 Wall-X 或 OpenPI EX001 服务，将两种服务的动作序列转为统一的双臂目标。 |
 | [agent/execution.py](agent/execution.py) | `ActionArbiter` 负责阶段间的控制权交接和动作审核。`QuantumSDKAdapter` 提供读取观测、发送动作和停止执行的接口。 |
 | [agent/contracts.py](agent/contracts.py) | 定义试次、阶段、观测和测量值等共享类型。动作块 `ActionChunk` 与完成证据 `StageEvidence` 都携带试次、阶段和执行编号。 |
 
-以瓶口对准（`ALIGN`）为例，按设计，调度器调用 `WallXPolicy.predict()` 生成动作块，经 `ActionArbiter.submit()` 审核后交给 `QuantumSDKAdapter.send()` 输出。随后读取新观测并检查对准证据。证据满足条件后，状态机进入 `POUR`，仲裁器将机械臂控制权交给倒液控制器。各阶段的执行方和转移条件见[单次任务状态表](docs/DESIGN.md#单次任务状态表)。
+以瓶口对准（`ALIGN`）为例，按设计，调度器调用 `VLAPolicy.predict()` 生成动作块，经 `ActionArbiter.submit()` 审核后交给 `QuantumSDKAdapter.send()` 输出。随后读取新观测并检查对准证据。证据满足条件后，状态机进入 `POUR`，仲裁器将机械臂控制权交给倒液控制器。各阶段的执行方和转移条件见[单次任务状态表](docs/DESIGN.md#单次任务状态表)。
 
 在仓库根目录使用 Python 3.10 或更高版本运行三次离线演示。演示仅依赖标准库，脚本按试次模拟复位、模型输出和机器人反馈。每行 JSON 记录试次、阶段、执行编号、耗时和事件，阶段完成时含模拟体积读数。
 
@@ -34,11 +35,42 @@ python3 -B -m agent
 
 接入实际模块时，用各模块实例装配 `TrialRunner`，调用 `run_sequence()`。默认逐次提示组员确认复位，离线装配示例见 [agent/demo.py](agent/demo.py)。
 
-- **模型**接入已加载适配器的 `predict_batch`，并提供与检查点匹配的观测编码函数。每轮提交预测轨迹的首步，再读取新观测。当前签名对应本地 wall-x 的批推理接口，1.0 权重和动作映射仍需验证。
+- **模型**可以通过 `connect_vla()` 接入远端服务，或继续通过 `WallXPolicy` 接入本地 `predict_batch`。每轮提交预测轨迹的首步，再读取新观测。
 - **感知、导航与倒液**按当前阶段提供观测和动作。完成判据字段见 [agent/skills.py](agent/skills.py) 的 `REQUIRED`。布尔假表示尚未达成，缺失表示未知；`volume_ml` 表示量筒实测体积。SDK 反馈可用单调递增的 `progress_count` 报告阶段内的实际进展，连续停滞超过 60 秒结束本次试验。
 - **SDK**绑定观测读取、动作检查、动作下发和停止四个回调。动作检查覆盖整个动作块的维度、单位和限幅，停止回调需在清空队列并确认停止后返回。回调和模型调用应有通信超时，观测时间戳使用本机单调时钟。离线默认观测有效期为 1 秒、轮询间隔为 0.05 秒（演示为 0）、可恢复抓取失败最多重试一次，可在装配时调整。
 
+### 选择 VLA 后端
+
+客户端依赖可用 `python3 -m pip install 'websockets>=15' msgpack msgpack-numpy numpy scipy` 安装。用同一份保存的观测和同一句指令，分别获取两种服务的动作序列。Wall-X 从环境变量 `WALLX_API_KEY` 取密钥。
+
+```bash
+python3 -m agent.vla --backend wallx --observation capture.json --instruction '抓起蓝色瓶子'
+python3 -m agent.vla --backend openpi-ex001 --endpoint ws://localhost:44604 \
+  --observation capture.json --instruction '抓起蓝色瓶子'
+```
+
+`capture.json` 的 `cameras` 字段包含 `front`、`left_wrist`、`right_wrist` 三个 JPEG 文件路径，路径相对于该 JSON 所在目录。`robot_state` 包含左右两臂的 `left_ee`、`right_ee`，每项提供 `frame_id`、`position`（米）、`orientation_xyzw`（四元数）和 `gripper_rad`（弧度）。EX001 权重还需要以下采样字段。字段与模型的训练输入对应。
+
+| 字段 | 数值个数 |
+| --- | ---: |
+| `follow1_joints_cur`、`follow2_joints_cur` | 每侧 7 |
+| `velocity_decomposed_odom` | 3 |
+| `lift`、`odom_yaw_angle` | 各 1 |
+| `head_pos`、`odom_pos_relative` | 各 2 |
+
+装配 Agent 时，在 `with connect_vla("openpi-ex001", endpoint) as policy:` 内设置 `runner.policy = policy` 并运行试次。`policy.infer()` 可用于预览整条双臂轨迹。`openpi-ex001` 对应厂商的 `serve_ex001.py`，服务返回的底盘、头部和升降数据由此客户端忽略。[EX001 服务与权重说明](https://x2robot.com/en/docs/quantax1pro/v1/model-inference-examples/trash-picking-openpi)
+
+厂商公开权重面向捡垃圾，服务默认使用固定指令。抓瓶对比需要能接收任务指令、并匹配量子一号 Pro 观测与动作空间的权重。现有两种服务使用正面加双腕的三路布局。两侧固定相机可以随采集数据单独保存，作为模型输入时需匹配所选检查点的相机布局与训练配置。[OpenPI 远程推理](https://github.com/Physical-Intelligence/openpi/blob/main/docs/remote_inference.md) · [量子一号 Pro π0.5 适配](https://x2robot.com/en/docs/quantax1pro/v1/model-development/third-party-model-adaptation-and-deployment/pi0-5-adaptation-and-deployment)
+
 ### 底盘导航接入
+
+在装有量子一号 Pro Python SDK 的工作机上，用控制台把底盘依次停到 A 和 B。确认地图定位正常、底盘停稳和车头朝向后，在终端按回车采点。脚本通过 SDK 读取地图位姿，每采一点便更新 [点位文件](docs/quanta-waypoints.json)。
+
+```bash
+python3 -m agent.record_waypoints --server 192.168.31.124:50051 --map test
+```
+
+只补采 B 时加 `--point B`。使用其他地图时，通过 `--map` 填写当前地图名并用 `--output` 指定对应的点位文件。
 
 量子一号 Pro 进入 SDK 模式并启动已有地图的定位后，调用 `attach_quantum_navigation(runner, robot, {"A": pose_a, "B": pose_b})` 装配导航。两个停车位都用该地图下的 `(x, y, yaw)` 表示，单位为米和弧度。该函数切换内置导航和 `GLOBAL` 控制模式，保留既有的机械臂回调，并返回 `BaseNavigation` 实例供现场标定。[导航代码](agent/navigation.py)
 

@@ -8,6 +8,12 @@ from typing import Literal, Protocol
 from .contracts import ActionChunk, Measurements, Observation, Stage, StageContext, StageEvidence
 
 
+class VLAPolicy(Protocol):
+    def predict(
+        self, context: StageContext, instruction: str, observation: Observation
+    ) -> ActionChunk: ...
+
+
 @dataclass
 class WallXPolicy:
     """连接已加载的 wall-x adapter.predict_batch，按检查点接口编码观测。"""

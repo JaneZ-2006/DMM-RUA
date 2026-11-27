@@ -7,7 +7,7 @@ from typing import Callable
 
 from .contracts import ActionChunk, Measurements, Observation, Stage, StageContext, StageEvidence, Trial
 from .execution import ActionArbiter
-from .skills import CompletionChecker, Navigation, Perception, PouringController, WallXPolicy
+from .skills import CompletionChecker, Navigation, Perception, PouringController, VLAPolicy
 from .task import STAGE_PLAN, TRIALS, TaskFSM
 
 
@@ -26,9 +26,9 @@ def confirm_reset(trial: Trial) -> bool:
 @dataclass
 class TrialRunner:
     fsm: TaskFSM
-    policy: WallXPolicy
-    navigation: Navigation
-    pouring: PouringController
+    policy: VLAPolicy
+    navigation: Navigation | None
+    pouring: PouringController | None
     perception: Perception
     checker: CompletionChecker
     arbiter: ActionArbiter
@@ -43,6 +43,8 @@ class TrialRunner:
     ) -> ActionChunk | None:
         source = STAGE_PLAN[ctx.stage][0]
         if source == "navigation":
+            if self.navigation is None:
+                raise RuntimeError("未装配底盘导航")
             destination = "B" if ctx.stage == Stage.GO_B else "A"
             return self.navigation.step(ctx, destination, obs)
         instruction = INSTRUCTIONS[ctx.stage].format(color=ctx.trial.color)
@@ -54,7 +56,7 @@ class TrialRunner:
         self.events.append(entry)
         logging.getLogger(__name__).info("%s", entry)
 
-    def run_trial(self, trial: Trial) -> StageContext:
+    def run_trial(self, trial: Trial, *, pick_only: bool = False) -> StageContext:
         ctx = self.fsm.start(trial)
         start = last_progress = monotonic()
         progress_count = 0
@@ -103,6 +105,8 @@ class TrialRunner:
                         continue
                     action = None
                     if ctx.stage == Stage.POUR and evidence.status == "in_progress":
+                        if self.pouring is None:
+                            raise RuntimeError("未装配倒液控制器")
                         decision = self.pouring.step(ctx, obs, measures)
                         if decision == "complete":
                             finished = replace(measures, features={**measures.features, "pour_finished": True})
@@ -115,6 +119,8 @@ class TrialRunner:
                         if evidence.status == "failed" and evidence.retryable and retries < self.max_retries:
                             retries += 1
                             ctx = self.fsm.enter(trial, ctx.stage)
+                        elif pick_only and ctx.stage == Stage.PICK and evidence.status == "complete":
+                            ctx = self.fsm.enter(trial, Stage.DONE)
                         else:
                             ctx = self.fsm.advance(ctx, evidence)
                             retries = 0

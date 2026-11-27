@@ -24,6 +24,18 @@ class AgentTests(unittest.TestCase):
                                   and e["event"] == "action" and e["source"] == "navigation"]
             self.assertEqual(navigation_actions, [Stage.GO_B.value, Stage.GO_A.value])
 
+    def test_pick_only_finishes_before_navigation(self):
+        runner = build_runner()
+        runner.navigation = None
+        runner.pouring = None
+        trial = TRIALS[0]
+        runner.reset_ready(trial)
+        result = runner.run_trial(trial, pick_only=True)
+        self.assertEqual(result.stage, Stage.DONE)
+        self.assertEqual([(e["stage"], e["event"]) for e in runner.events], [
+            ("pick", "enter"), ("pick", "action"), ("pick", "complete"), ("done", "end"),
+        ])
+
     def test_navigation_requires_displacement_heading_and_stop(self):
         runner = build_runner()
         move_to = runner.navigation.move_to
