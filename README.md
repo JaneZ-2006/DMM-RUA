@@ -62,6 +62,37 @@ python3 -m agent.vla --backend openpi-ex001 --endpoint ws://localhost:44604 \
 
 厂商公开权重面向捡垃圾，服务默认使用固定指令。抓瓶对比需要能接收任务指令、并匹配量子一号 Pro 观测与动作空间的权重。现有两种服务使用正面加双腕的三路布局。两侧固定相机可以随采集数据单独保存，作为模型输入时需匹配所选检查点的相机布局与训练配置。[OpenPI 远程推理](https://github.com/Physical-Intelligence/openpi/blob/main/docs/remote_inference.md) · [量子一号 Pro π0.5 适配](https://x2robot.com/en/docs/quantax1pro/v1/model-development/third-party-model-adaptation-and-deployment/pi0-5-adaptation-and-deployment)
 
+### Codex 单步操控实验
+
+从仓库根目录运行下面的命令，采集一次正面、双腕、可选的 iPhone 侧视以及机械臂状态。Python 环境需安装量子一号 Pro SDK，读取 RTSP 还需 OpenCV。每次用新的目录保存观测。
+
+```bash
+python3 -m agent.codex_robot observe /tmp/quanta-observation \
+  --side-video rtsp://100.104.31.114:554/stream
+```
+
+Codex 读完 `capture.json` 和对应图像后，写一个单动作 JSON 文件。以下是三种格式，各自单独保存。关节编号从 1 开始，末端增量使用该臂的 `*_arm_neutral` 坐标系。夹爪位置使用绝对开度。
+
+```json
+{"type": "joint", "side": "right", "joint": 6, "delta_rad": -0.05}
+```
+
+```json
+{"type": "pose", "side": "right", "delta_xyz_m": [0, 0, 0.01], "delta_rpy_rad": [0, 0, 0]}
+```
+
+```json
+{"type": "gripper", "side": "right", "position_rad": 0.2}
+```
+
+现场按课程要求安排专人负责急停。执行命令通过 `8088` 控制台接管、下发单步并返回 SDK 实测反馈。根据反馈和下一次观测决定后续动作。
+
+```bash
+python3 -m agent.codex_robot step /tmp/quanta-action.json
+```
+
+默认连接上次的真机地址。地址变化时，把 `--sdk IP:50051 --console http://IP:8088` 放在子命令之前。首轮实验的每步上限为单关节 5°，或末端平移 2 cm 和转动 5°。末端控制若再次报告缺少右臂关节状态，错误会直接返回。
+
 ### 底盘导航接入
 
 在装有量子一号 Pro Python SDK 的工作机上，用控制台把底盘依次停到 A 和 B。确认地图定位正常、底盘停稳和车头朝向后，在终端按回车采点。脚本通过 SDK 读取地图位姿，每采一点便更新 [点位文件](docs/quanta-waypoints.json)。
