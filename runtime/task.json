@@ -1,0 +1,9 @@
+{
+  "run_id": null,
+  "trial": null,
+  "target_color": null,
+  "target_volume_ml": null,
+  "current_stage": null,
+  "completed_stages": [],
+  "remaining_stages": []
+}
