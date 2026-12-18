@@ -62,3 +62,7 @@ autonomously within the validated operating envelope.
   a required sensor becomes unreliable, or the task
   exceeds the validated operating envelope.
 - Report the specific blocker and relevant evidence.
+
+## Runtime
+
+Start with knowledge/action_space.md, runtime/task.json and runtime/state.json. Retrieve matching experience before generating programs. Apply knowledge/success_criteria.md to feedback and archive each attempt. Consult knowledge/recovery_policy.md on failure.

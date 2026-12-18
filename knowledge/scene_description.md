@@ -1,19 +1,34 @@
-# 平台与信息来源
+# SDK v1 查找表
 
-量子一号 Pro（QUANTA X1 Pro），轮式底盘、双臂。以下能力来自官方 v1 文档。现场型号、固件、末端工具、控制服务状态以本机为准。版本入口见 sdk_reference.md。
+下面是文档符号，省略参数和初始化。优先检索已有 Python 封装中的同名调用，确认本机版本、返回类型、错误码、超时与退出方式后再使用。下表不构成可直接下发的命令。
 
-| 子系统 | 可获取的信息 | 本任务用途 | 不可直接推断 |
-|---|---|---|---|
-| 头部 | RGB、深度、视频流 | 托盘定位、选瓶、查看路线 | RGB 和深度已对齐、透明筒壁深度可信 |
-| 左右臂相机 | RGB 图像或视频 | 近距检查瓶口、侧视液面 | 自带深度、无遮挡、两臂相机外参相同 |
-| 双臂 | 关节状态、末端位姿流 | 抓取和瓶口几何补偿 | SDK 末端原点就是夹爪中心 |
-| 底盘 | 里程计、全局及相对位置、定位 | A/B 往返 | 导航成功意味着倒液对准 |
-| 夹爪 | 由现场封装确认开度、反馈、单位 | 检查夹持与释放 | 闭合命令成功意味着持瓶稳定 |
+| 需求 | 官方符号 | 结果如何解释 |
+|---|---|---|
+| 头图、深度 | robot.head_camera.get_rgb_image / get_depth_image | 检查时间差、编码、深度尺度、配准和有效像素 |
+| 腕图 | robot.left_arm_camera.get_raw_image / robot.right_arm_camera.get_raw_image | 核对手臂侧、画面方向和时间戳 |
+| 读手臂 | robot.left_arm 或 robot.right_arm 下 get_joint_states_stream、get_end_pose_stream | 取最近有效帧，退出时释放流 |
+| 控制模式 | robot.system.set_work_mode、robot.robot_control.set_manipulator_control_mode | 切模式有副作用，按现有控制程序统一管理 |
+| 轨迹 | arm.set_joint_positions、arm.set_end_pose | 由本地控制器插值和发包，Codex 不逐点调度 |
+| 定位 | robot.navigation.get_map_list、start_localization、cancel_navigation | 取消导航与停止定位是两件事，取消不代表整机已停 |
+| 底盘 | robot.chassis.get_odometry、get_global_position、move_to_global_position、move_to_relative_position | 核对坐标模式和到达误差。相对移动重放会累积位移 |
+| 夹爪、整机停机 | 待核对本机封装 | 不猜测接口名、力度或开度 |
 
-## 首次接入时一次性记录
+官方机械臂示例分别使用 500 Hz 关节插值和 200 Hz 末端插值。它们只说明示例实现，不能直接作为本机频率要求。SDK 返回成功、动作执行完成、物体达到目标是三个独立判据。
 
-在 calibration.json 的 identity 中填写设备标识、固件、SDK、控制代码版本及工具型号。以本机安装清单、部署记录、已有脚本和实测结果为依据。核对左右臂名称、关节数量和顺序、关节单位、工具中心点、夹爪反馈方向、停机及退出程序。不要导入可能在模块顶层连接设备的脚本做探测。
+## 只读查找
 
-## 分工建议
+在机器人项目根目录执行下列静态检索。只读源码，不启动 SDK。
 
-默认单臂持瓶，量筒留在 B。根据可达性、侧视图和碰撞余量选择工作臂，另一臂保持已验证的避让姿态。仅当验证了双臂全轨迹无干涉时使用另一腕部相机侧视。底盘运动前验证持瓶直立、运输姿态和路径净空。底盘停止后才做精定位。
+```sh
+git grep -nE 'get_end_pose_stream|get_joint_states_stream|set_end_pose|set_joint_positions|gripper|set_manipulator_control_mode' -- '*.py'
+git grep -nE 'get_rgb_image|get_raw_image|get_depth_image|move_to_global_position|start_localization|cancel_navigation' -- '*.py'
+```
+
+找到后在 validated_motions.md 填写入口、参数和证据。遇到 SetManipulatorControlMode failed: status: 2，保留原始错误，按当前版本枚举查证，不能仅凭数字解释为某一种错误。
+
+## 官方原文
+
+- [机械臂](https://x2robot.com/en/docs/quantax1pro/v1/sdk/basic-examples/python-api-examples/robot-arm-control)
+- [相机](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/perception-module)
+- [底盘](https://x2robot.com/en/docs/quantax1pro/v1/sdk/basic-examples/python-api-examples/chassis-motion-control)
+- [导航](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/navigation-module)

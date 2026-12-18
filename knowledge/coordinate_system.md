@@ -1,119 +1,32 @@
-{
-  "schema_version": 1,
-  "calibration_id": null,
-  "identity": {
-    "robot_id": null,
-    "firmware": null,
-    "sdk_version": null,
-    "code_revision": null,
-    "arm": null,
-    "tool": null
-  },
-  "units": {
-    "length": "m",
-    "angle": "rad",
-    "time": "s",
-    "volume": "mL",
-    "quaternion": "xyzw"
-  },
-  "frames": {
-    "arm_reference": null,
-    "axes": null,
-    "joint_order": null,
-    "T_ee_tcp": null,
-    "T_arm_base_provider": null,
-    "T_base_head_provider": null,
-    "T_left_ee_wrist": null,
-    "T_right_ee_wrist": null
-  },
-  "cameras": {
-    "head": {
-      "K": null,
-      "distortion": null,
-      "resolution_px": null,
-      "depth_scale_to_m": null,
-      "rgb_depth_registration": null
-    },
-    "left_wrist": {
-      "K": null,
-      "distortion": null,
-      "resolution_px": null,
-      "depth_scale_to_m": null,
-      "rgb_depth_registration": null
-    },
-    "right_wrist": {
-      "K": null,
-      "distortion": null,
-      "resolution_px": null,
-      "depth_scale_to_m": null,
-      "rgb_depth_registration": null
-    }
-  },
-  "stations": {
-    "A": {
-      "map_id": null,
-      "xy_yaw": null,
-      "local_reference": null,
-      "repeatability_m_rad": null
-    },
-    "B": {
-      "map_id": null,
-      "xy_yaw": null,
-      "local_reference": null,
-      "repeatability_m_rad": null
-    }
-  },
-  "bottles": {
-    "blue": {
-      "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
-    },
-    "red": {
-      "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
-    },
-    "green": {
-      "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
-    },
-    "yellow": {
-      "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
-    }
-  },
-  "cylinder": {
-    "rim_in_tray_B_m": null,
-    "inner_diameter_m": null,
-    "capacity_mL": null,
-    "graduation_mL": null,
-    "upright_check": null
-  },
-  "liquid_readout": {
-    "camera": null,
-    "view_reference": null,
-    "levels_px_mL": [],
-    "error_bound_mL": null,
-    "settling_s": null,
-    "color_models": {
-      "blue": null,
-      "red": null,
-      "green": null
-    }
-  },
-  "pour_profiles": [],
-  "controller": {
-    "limits_source": null,
-    "stop_procedure": null,
-    "observation_ttl_s": null,
-    "validator": null
-  },
-  "evidence": []
-}
+# 坐标与几何
+
+## 项目内部约定
+
+长度 m、角度 rad、时间 s、体积 mL。采用列向量，T_A_B 把 B 系坐标变成 A 系坐标。齐次矩阵为 4×4 行列表，平移在末列。四元数以 [x,y,z,w] 存储。仅在 SDK 适配层转换外部单位和排列。SDK 示例按 x,y,z,w 赋值，不代表任意封装返回数组采用同一顺序。
+
+| 名称 | 原点或用途 |
+|---|---|
+| map | 已保存的场地地图 |
+| base | 底盘本体参考系 |
+| arm | 当前工作臂控制器的参考系，可能随躯干姿态变化 |
+| head、wrist | 对应相机光学系 |
+| ee、tcp | SDK 末端系、夹爪操作中心 |
+| tray_A、tray_B | 分别随托盘定义的局部坐标系 |
+| spout、rim | 出液唇点、量筒口中心 |
+
+轴向以本机模型和标定为准。不要把图像右侧直接解释为机械臂正方向。确认 arm 与 base 的关系是否随升降、腰部或其他关节而变化。
+
+## 常用变换
+
+- 头部相机观测点转到控制系：p_arm = T_arm_base · T_base_head · p_head。可动头部用图像采集时的关节状态计算外参。
+- 工作臂腕相机：T_arm_wrist = T_arm_ee(t) · T_ee_wrist。使用另一臂观测时先转到共同的 base 系。
+- 对齐且已去畸变的 RGB-D，深度为光轴距离 Z 时：X=(u−cx)Z/fx，Y=(v−cy)Z/fy。不得把射线距离当作 Z。透明筒口用多视角或已标定托盘几何交叉验证。
+- 归还：保存 T_tray_A_bottle_start，返回后用最新 T_arm_tray_A 左乘恢复瓶子目标，再结合当前抓取变换求末端目标。不能重放离开前的 arm 坐标。
+
+## 倒液几何
+
+令 r 为 ee 系中夹持后出液唇点的位置。指定该点在 arm 系的目标 s 和末端姿态 R，末端位置为 p = s − Rr。对每个采样姿态检查 p + Rr 是否回到 s。该公式只保持几何点，水流还受倾角、余液和瓶口形状影响。滑瓶或换抓后 r 作废。检查整个轨迹、回正路径和两臂间隙。
+
+## 离线校验
+
+检查旋转正交、行列式接近 +1、矩阵末行、单位和时间戳。用未参与拟合的已知点检查重投影误差与工作区三维误差。矩阵互逆测试只能发现部分实现错误，不能证明外参正确。
