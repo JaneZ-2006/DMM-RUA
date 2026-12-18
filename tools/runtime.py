@@ -39,6 +39,23 @@ class Runtime:
         save(self.directory / "task.json", task)
         self.task = task
 
+    def refresh_state(self):
+        def acquire(_):
+            snapshot = self.backend.state()
+            expected = dict(run_id=self.task["run_id"], trial=self.task["trial"],
+                            phase=self.task["current_stage"],
+                            calibration_id=self.calibration["calibration_id"])
+            if any(snapshot[key] != value for key, value in expected.items()):
+                raise ValueError("state belongs to another context")
+            previous = read(self.directory / "state.json")
+            if previous["run_id"] == snapshot["run_id"] and previous["sequence"] is not None:
+                if snapshot["sequence"] <= previous["sequence"]:
+                    raise ValueError("stale state")
+            save(self.directory / "state.json", snapshot)
+            return snapshot
+
+        return self.call("refresh_state", {}, acquire)
+
     def finish_stage(self, stage, evidence, *, aborted=False):
         if not stage or stage != self.task["current_stage"] or not evidence:
             raise ValueError("expected current stage and evidence")
