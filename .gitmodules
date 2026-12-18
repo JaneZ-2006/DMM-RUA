@@ -1,4 +1,0 @@
-[submodule "wall-x"]
-	path = wall-x
-	url = https://github.com/X-Square-Robot/wall-x.git
-	shallow = true
