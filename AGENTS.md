@@ -66,3 +66,8 @@ autonomously within the validated operating envelope.
 ## Runtime
 
 Start with knowledge/action_space.md, runtime/task.json and runtime/state.json. Retrieve matching experience before generating programs. Apply knowledge/success_criteria.md to feedback and archive each attempt. Consult knowledge/recovery_policy.md on failure.
+
+For stage tasks, consult knowledge/stage_contracts.md. Write or refine run(ctx)
+in programs/generated/. Use the session and stage executor for validated work.
+On REPLAN_REQUIRED use the archived feedback to refine only the affected stage.
+On BLOCKED consult the recovery policy and resolve the pending action first.

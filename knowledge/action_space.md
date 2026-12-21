@@ -15,3 +15,16 @@
 | motion_validator.validate_motion(plan) | 独立校验器检查完整候选计划和当前状态 | 通过返回绑定计划的执行凭据 | 缺标定、拒绝或无凭据 |
 
 运动返回控制器反馈字典，要求 status 为 COMPLETED，再按 success_criteria.md 判断现场效果。异常查 history.jsonl，未知结果按 recovery_policy.md 处理。几何计算 geometry.ee_position(spout, rotation, offset) 输入 arm 系目标、末端旋转与 ee 系偏移，输出 arm 系末端位置，单位 m。
+
+## 阶段程序动作
+
+run(ctx) 用 ctx.act(action, **params) 调用本地规划器。每次依据同一帧的 next_allowed_actions、最新状态和独立校验凭据执行。以下四项为新增后端契约，均待现场实现与验证。共同返回 status、action_id，并由随后采样复核。缺少候选、标定或反馈时停止推进。
+
+| 动作 | 参数与坐标 | 控制器负责 | 结果 |
+|---|---|---|---|
+| grasp | 当前帧 candidate_id、color | 从 tray_A 候选解析接近、夹持、试提及运输姿态 | 稳定持瓶 |
+| align | rim 为当前 arm 系筒口中心 xyz，m，arm 为持瓶侧 | 计算瓶口补偿与回正路径 | 对准且视野有效 |
+| pour_increment | profile_id 对应实测增量范围 mL | 执行一次已标定闭环增量、停流、回正、等待稳定 | 新液面读数及误差 |
+| place | tray 为当前 T_arm_tray_A，origin 为初始 T_tray_A_bottle，单位 m | 恢复原位、核实支撑、释放与退让 | 原位放稳且空爪 |
+
+navigate_to 沿用上表。候选 ID 和读数必须由设备端绑定到当前有效观测。各动作的前后置条件见 stage_contracts.md。

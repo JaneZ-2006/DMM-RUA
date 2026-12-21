@@ -1,33 +1,41 @@
-# Quantum X1 Pro 取瓶量液
+# DMM-RUA · Quantum X1 Pro 取瓶量液
 
-Python 3.9+，从仓库根目录运行。当前提供离线运行框架，现场控制器、独立校验器和实测标定待接入。入口见 [动作表](knowledge/action_space.md)、[阶段条件](knowledge/success_criteria.md) 和 [课程要求](requirements.md)。
+Codex 为每个阶段编写 run(ctx)，常驻 Python 会话根据传感反馈执行、归档和交接。已有程序可一路运行到放瓶，遇到 REPLAN_REQUIRED 时才需要修订策略。采用 Linux、Python 3.9+ 标准库。
 
-## 执行约定
+[阶段契约](knowledge/stage_contracts.md) · [六个参考程序](programs/generated/) · [动作表](knowledge/action_space.md) · [完成判据](knowledge/success_criteria.md) · [课程要求](requirements.md)
 
-每个工作目录由一个进程写入。Runtime(backend, validator) 从磁盘恢复任务。每次人工复位后调用 rt.start(trial)，按课程顺序使用 1、2、3。按需调用 rt.refresh_state()。以 task.json 为进度依据，state.json 为最近一次实测快照，核对 run_id、phase、时间和标定后使用。
+## 离线运行
 
-在 workspace/generated_scripts 下编写程序，参考以下调用方式。backend、validator、program、evaluate 和 plan_and_run 由现场集成提供。
+从仓库根目录执行。第一条命令在临时目录模拟同一试次两遍，输出首次运行和复用统计。第二条保存两次记录到新目录，第三条使用输出中的一个 run_id 回放。
 
-```python
-from tools.runtime import Runtime
-from tools.experience import attempt, retrieve
-from tools.observation import observe_head
-
-rt = Runtime(backend, validator)
-state = rt.refresh_state()
-stage = rt.task["current_stage"]
-obj = rt.task["target_color"]
-matches = retrieve(rt, stage, obj)
-before = observe_head(rt)
-with attempt(rt, stage, obj, program, before) as result:
-    feedback = plan_and_run(rt, matches, state, before)
-    result["after"] = observe_head(rt)
-    result["success"], evidence = evaluate(stage, feedback, result["after"])
-if result["success"]:
-    rt.finish_stage(stage, evidence)
+```sh
+python3 -m evaluation.replay_evaluation --trial 1
+python3 -m evaluation.replay_evaluation --trial 2 --record /tmp/dmm-example
+python3 -m evaluation.replay_evaluation --replay /tmp/dmm-example --run-id RUN_ID
+python3 -m unittest discover -s tests -v
 ```
 
-每次尝试用 attempt 包裹，program 为实际脚本路径，before 和 after 也可用腕图。result["lessons"] 可记录经验。按任务、对象和非空标定 ID 检索，复用前核对环境和程序版本并重新校验。中止时调用 rt.finish_stage(stage, evidence, aborted=True)。现场监控负责连续停滞超过 60 秒时结束试次。
+Simulation 使用合成定位、反馈和增量，测试阶段逻辑。Replay 读取同一标定的完整阶段日志，核对请求顺序与参数，分歧即停。回放覆盖结构化状态和动作，无法推断新动作的物理后果。python3 -m evaluation.program_reuse 统计当前 history.jsonl 的归档程序命中、阶段状态与耗时。复用率表示命中相同版本的归档副本。模型推理速度和真实任务成绩须另行测量。
+
+## 现场集成
+
+当前缺少现场 SDK 控制器、独立运动校验器、标定与经真机验证的程序。集成代码持有一个 session，现场 controller 和 validator 由设备侧提供。
+
+```python
+from backends.real import RealBackend
+from runtime.session import session
+from runtime.stage_executor import run_task
+from tools.runtime import ROOT
+
+backend = RealBackend(controller, heartbeat_s)
+with session(ROOT, backend, validator, trial=1) as rt:
+    result = run_task(rt)
+    handle_result_in_session(rt, result)
+```
+
+传 trial 开新试次，省略时恢复同一模式和标定的活动任务。单个工作目录使用排他锁。handle_result_in_session 由现场宿主提供，负责在保持监护时处理重规划或阻塞，退出会话前落实持物处置。旧七检查点任务继续使用 tools.runtime.Runtime 的 start、refresh_state、finish_stage 和 tools.experience.attempt 接口。
+
+controller 是上下文管理器，进入时获取设备会话，退出时落实停止、持物交接和释放。提供 bind(run_id, trial, calibration)、heartbeat()、stop()、state(phase)、execute(plan, ticket) 和下列观测方法。心跳周期采用现场实测配置。设备侧独立监督断联、故障、持物和超过 60 秒的连续停滞，执行期间负责实时反馈与保护。state 返回与当前阶段匹配的有效快照，包含 feedback_valid、next_allowed_actions、evidence 和阶段字段。execute 返回 action_id 与 status，后续反馈带同一 action_id。字段示例见 [模拟后端](backends/simulation.py)。
 
 ## 接入契约
 

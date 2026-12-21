@@ -23,6 +23,8 @@ def motion(rt, action, **params):
         result = rt.backend.execute(plan, ticket)
         if result.get("status") != "COMPLETED":
             raise RuntimeError(f"unconfirmed motion {result!r}")
+        if hasattr(rt, "supervisor") and result.get("action_id") != action_id:
+            raise RuntimeError("execution ID mismatch")
         return result
 
     return rt.call(action, params, execute)

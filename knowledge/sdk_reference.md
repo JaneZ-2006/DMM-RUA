@@ -1,27 +1,34 @@
-# 固定任务与评分
+# SDK v1 查找表
 
-来源为课程《轮式双臂大作业：取瓶量液》。A 有绿、蓝、黄、红四个固定标记瓶位，排列未知。B 有一个空量筒。初始位姿不能直接触达 B。每次开始前人工复位瓶子、清空量筒、恢复机器人起点。计分执行自主完成。默认量筒始终留在 B。
+下面是文档符号，省略参数和初始化。优先检索已有 Python 封装中的同名调用，确认本机版本、返回类型、错误码、超时与退出方式后再使用。下表不构成可直接下发的命令。
 
-| 试次 | 指令 | 满分区间 mL | 至少 24 分区间 mL | 至少 18 分区间 mL |
-|---|---|---|---|---|
-| 1 | 蓝 40 mL | 38–42 | 36–44 | 32–48 |
-| 2 | 红 30 mL | 28.5–31.5 | 27–33 | 24–36 |
-| 3 | 绿 20 mL | 19–21 | 18–22 | 16–24 |
+| 需求 | 官方符号 | 结果如何解释 |
+|---|---|---|
+| 头图、深度 | robot.head_camera.get_rgb_image / get_depth_image | 检查时间差、编码、深度尺度、配准和有效像素 |
+| 腕图 | robot.left_arm_camera.get_raw_image / robot.right_arm_camera.get_raw_image | 核对手臂侧、画面方向和时间戳 |
+| 读手臂 | robot.left_arm 或 robot.right_arm 下 get_joint_states_stream、get_end_pose_stream | 取最近有效帧，退出时释放流 |
+| 控制模式 | robot.system.set_work_mode、robot.robot_control.set_manipulator_control_mode | 切模式有副作用，按现有控制程序统一管理 |
+| 轨迹 | arm.set_joint_positions、arm.set_end_pose | 由本地控制器插值和发包，Codex 不逐点调度 |
+| 定位 | robot.navigation.get_map_list、start_localization、cancel_navigation | 取消导航与停止定位是两件事，取消不代表整机已停 |
+| 底盘 | robot.chassis.get_odometry、get_global_position、move_to_global_position、move_to_relative_position | 核对坐标模式和到达误差。相对移动重放会累积位移 |
+| 夹爪、整机停机 | 待核对本机封装 | 不猜测接口名、力度或开度 |
 
-## 任务阶段
+官方机械臂示例分别使用 500 Hz 关节插值和 200 Hz 末端插值。它们只说明示例实现，不能直接作为本机频率要求。SDK 返回成功、动作执行完成、物体达到目标是三个独立判据。
 
-1. A_PICK：固定指令与瓶位、颜色互校验。记录瓶子相对托盘的原位与朝向。持瓶稳定后进入运输姿态。
-2. TO_B：底盘实际移动，记录起终位姿。停稳后重测筒口，不复用移动前的目标坐标。
-3. ALIGN：检查量筒直立和空筒基线、瓶口偏移、回正通道、读数视野。确认水流落点有余量。
-4. POUR：执行已验证的增量。回正、等待液面稳定、读取凹液面下缘。每次以筒内实测值更新，不按累计倒出量推算。
-5. VERIFY_B：确认量取结束，量筒在 B 中直立且放稳，记录证据。此条件缺失不得返回。
-6. RETURN_A：底盘实际返回，重定位 A，检查原位空闲，再归还并确认瓶子放稳。
-7. DONE：记录实际用时、颜色、最终人工读数和过程证据。后续不得补液或倒出。复位只在两次测试之间进行。
+## 只读查找
 
-## 量取判断
+在机器人项目根目录执行下列静态检索。只读源码，不启动 SDK。
 
-将稳定读数记作 v，包含视差和重复读数误差的保守误差界记作 e，目标为 V。若 [v−e,v+e] 完全落入 [0.95V,1.05V]，停止加液。否则比较现有分档和各已标定增量可能带来的分档。增量范围必须包含回正余流。如果无法可靠改善分档，保留现有结果。读数无效先恢复观测，不盲倒。不要将估计值写成最终人工读数。
+```sh
+git grep -nE 'get_end_pose_stream|get_joint_states_stream|set_end_pose|set_joint_positions|gripper|set_manipulator_control_mode' -- '*.py'
+git grep -nE 'get_rgb_image|get_raw_image|get_depth_image|move_to_global_position|start_localization|cancel_navigation' -- '*.py'
+```
 
-## 记录
+找到后在 validated_motions.md 填写入口、参数和证据。遇到 SetManipulatorControlMode failed: status: 2，保留原始错误，按当前版本枚举查证，不能仅凭数字解释为某一种错误。
 
-颜色正确 20 分。相对误差按未舍入值依次比较 ≤5%、≤10%、≤20%、≤30%、其余，对应 30、24、18、8、0 分。取错颜色时颜色与体积均为 0。过程依次 7、7、9、3、4 分，归还分以 VERIFY_B 成立为前提。三次平均，连续停滞超过 60 s 结束当前试次，保留已完成项。异常、接管和失败如实记录。保留三次完整连续原视频含复位，一次 1×，其余按要求倍速，显示试次、实际时间、倍率。
+## 官方原文
+
+- [机械臂](https://x2robot.com/en/docs/quantax1pro/v1/sdk/basic-examples/python-api-examples/robot-arm-control)
+- [相机](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/perception-module)
+- [底盘](https://x2robot.com/en/docs/quantax1pro/v1/sdk/basic-examples/python-api-examples/chassis-motion-control)
+- [导航](https://x2robot.com/en/docs/quantax1pro/v1/sdk/api-overview/navigation-module)

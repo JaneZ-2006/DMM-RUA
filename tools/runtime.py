@@ -22,6 +22,8 @@ def save(path, value):
 class Runtime:
     """One writer per runtime directory. The backend owns live state and interlocks."""
 
+    stages = STAGES
+
     def __init__(self, backend=None, validator=None, root=ROOT):
         self.backend = backend
         self.validator = validator
@@ -29,13 +31,15 @@ class Runtime:
         self.calibration = read(Path(root) / "knowledge/calibration.json")
         self.task = read(self.directory / "task.json")
 
-    def start(self, trial):
+    def start(self, trial, *, metadata=None):
         if self.task["current_stage"]:
             raise RuntimeError("active trial")
         color, volume = TARGETS[trial]
         task = dict(run_id=uuid4().hex, trial=trial, target_color=color,
-                    target_volume_ml=volume, current_stage=STAGES[0],
-                    completed_stages=[], remaining_stages=STAGES.copy(), evidence={})
+                    target_volume_ml=volume, current_stage=self.stages[0],
+                    completed_stages=[], remaining_stages=self.stages.copy(), evidence={})
+        if metadata:
+            task["session"] = metadata
         save(self.directory / "task.json", task)
         self.task = task
 
@@ -62,6 +66,7 @@ class Runtime:
         task = read(self.directory / "task.json")
         if task != self.task:
             raise RuntimeError("stale task")
+        task.pop("pending", None)
         task["evidence"][stage] = evidence
         if aborted:
             task["aborted_at"] = stage
