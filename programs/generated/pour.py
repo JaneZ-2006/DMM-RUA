@@ -1,3 +1,4 @@
+from runtime.stage_context import POUR_FEEDBACK
 from runtime.stage_result import Halt, Status
 from tools.perception import band, choose_increment, volume_interval
 
@@ -6,15 +7,14 @@ def run(ctx):
     target = ctx.task["target_volume_ml"]
     while True:
         ctx.locate("reading_valid")
-        ctx.require("base_stopped", "bottle_held", "upright", "flow_stopped",
-                    "liquid_settled", "cylinder_stable_in_B", "reading_valid")
+        ctx.require(*POUR_FEEDBACK)
         interval = volume_interval(ctx.state)
         if band(interval, target) == 5:
             reason = "in_tolerance"
             break
-        if ctx.state["volume_mL"] == 0 and interval[1] >= target:
-            raise Halt("unusable readout uncertainty")
         if interval[1] >= target:
+            if ctx.state["volume_mL"] == 0:
+                raise Halt("unusable readout uncertainty")
             reason = "risk_of_overfill"
             break
         ctx.require("alignment_valid", "return_path_clear")

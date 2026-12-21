@@ -21,14 +21,15 @@ def band(interval, target):
 
 def choose_increment(interval, target, profiles):
     # Below the scoring range allow coarse progress without crossing the target.
+    current_band = band(interval, target)
     choices = []
     for profile in profiles:
         low, high = profile["range_mL"]
         if not (0 < low <= high and isfinite(high)):
             raise Halt("invalid calibrated increment")
         predicted = interval[0] + low, interval[1] + high
-        coarse = band(interval, target) == 100 and predicted[1] <= target
-        if coarse or band(predicted, target) < band(interval, target):
+        coarse = current_band == 100 and predicted[1] <= target
+        if coarse or band(predicted, target) < current_band:
             worst = max(abs(value - target) for value in predicted)
             choices.append((worst, profile["id"]))
     return min(choices)[1] if choices else None

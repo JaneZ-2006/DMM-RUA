@@ -28,8 +28,9 @@ def resolve(rt, stage, matches):
     return path, expected, False
 
 
-def load(path: Path, expected):
-    source = path.read_bytes()
+def load(path: Path, expected, *, source=None):
+    if source is None:
+        source = path.read_bytes()
     if sha256(source).hexdigest() != expected:
         raise Halt("program revision mismatch")
     namespace = {"__name__": "stage_program", "__file__": str(path)}

@@ -1,6 +1,9 @@
 from runtime.stage_result import Halt, StageResult, Status
 from tools.motion_validator import motion
 
+POUR_FEEDBACK = ("base_stopped", "bottle_held", "upright", "flow_stopped",
+                 "liquid_settled", "cylinder_stable_in_B", "reading_valid")
+
 
 class StageContext:
     def __init__(self, runtime, state, experience, budget):
@@ -62,6 +65,11 @@ class StageContext:
             raise Halt("missing final evidence")
         if stage != "POUR" and not self.executed:
             raise Halt("no new execution feedback")
+        if stage == "POUR":
+            self.require(*POUR_FEEDBACK)
+            if not result.artifacts.get("verified_B") or self.state["volume_mL"] <= 0:
+                raise Halt("incomplete VERIFY_B")
+            return
         self.require("base_stopped")
         if stage == "A_PICK":
             self.require("bottle_held", "grip_verified", "transport_ready")
@@ -74,11 +82,6 @@ class StageContext:
         elif stage == "ALIGN":
             self.require("alignment_valid", "return_path_clear", "readout_visible",
                          "bottle_held", "cylinder_stable_in_B")
-        elif stage == "POUR":
-            self.require("upright", "flow_stopped", "liquid_settled", "reading_valid",
-                         "bottle_held", "cylinder_stable_in_B")
-            if not result.artifacts.get("verified_B") or self.state["volume_mL"] <= 0:
-                raise Halt("incomplete VERIFY_B")
         elif stage == "PLACE":
             self.require("at_origin", "bottle_stable", "gripper_clear")
             if self.state.get("bottle_held") is not False:

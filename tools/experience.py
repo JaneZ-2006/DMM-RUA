@@ -1,6 +1,7 @@
 import shutil
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from uuid import uuid4
 
 from .runtime import read, save
@@ -23,12 +24,13 @@ def attempt(rt, task, obj, program, before=None):
     identifier = uuid4().hex
     folder = root / (".pending-" + identifier)
     folder.mkdir()
-    shutil.copyfile(program, folder / "program.py")
+    source = Path(program).read_bytes()
+    (folder / "program.py").write_bytes(source)
     shutil.copyfile(rt.directory / "state.json", folder / "state.json")
     if before:
         shutil.copyfile(before["rgb"], folder / "before.jpg")
     save(folder / "task.json", rt.task)
-    outcome = dict(success=False, after=None, lessons=[])
+    outcome = dict(success=False, after=None, lessons=[], source=source)
     start = time.monotonic()
     try:
         yield outcome

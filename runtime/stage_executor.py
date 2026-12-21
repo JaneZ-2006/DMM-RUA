@@ -31,7 +31,8 @@ def run_stage(rt, budget=12):
         context = None
         try:
             context = StageContext(rt, state, matches, budget)
-            result = load(program, digest)(context)
+            run = load(program, digest, source=record["source"])
+            result = run(context)
             rt.supervisor.check()
             if not isinstance(result, StageResult) or not isinstance(result.status, Status):
                 raise Halt("invalid stage result")
