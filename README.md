@@ -19,6 +19,8 @@ Simulation 使用合成定位、反馈和增量，测试阶段逻辑。Replay �
 
 ## 现场集成
 
+连接实验室 Wi-Fi `apexlab` 后，按[局域网与 SSH 登录说明](requirements.md#35-局域网与-ssh-登录)访问量子一号 Pro。网页控制台和 Portainer 入口见同页第 3.6 节。SDK 服务地址与端口需从现场控制器配置确认。
+
 当前缺少现场 SDK 控制器、独立运动校验器、标定与经真机验证的程序。集成代码持有一个 session，现场 controller 和 validator 由设备侧提供。
 
 ```python
