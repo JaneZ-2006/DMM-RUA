@@ -46,6 +46,19 @@ controller 是上下文管理器，进入时获取设备会话，退出时落实
 - validator.validate(plan) 独立解析动作参数、起点、标定与实时状态，校验全轨迹，拒绝时抛错或返回 None。通过时签发绑定该计划与轨迹的一次性字符串凭据。backend.execute(plan, ticket) 必须核验凭据、时效、状态与联锁，仅执行获准轨迹并返回含 status 的 JSON 反馈。动作 ID 用于去重和异常查询。见 [恢复流程](knowledge/recovery_policy.md)。
 - 动作与校验自动写 history.jsonl。额外等待或人工确认用 rt.call(name, params, operation, human_confirmation=True) 单独记录，operation 接收 action_id 并返回 JSON 数据。python3 -m evaluation.latency 按动作统计，运动耗时含校验，避免相加。
 
+## iPhone 外部相机
+
+开启 OctoStream 推流。在装有 OpenCV 和 FFmpeg 视频后端的 Python 环境中，从项目根目录采集一帧。本机可使用 `conda activate pcagent`。
+
+```sh
+python -m tools.observation
+python -m tools.observation --network lan
+```
+
+默认走 Tailscale（`rtsp://100.104.31.114:554/stream`）。第二条命令通过局域网（`rtsp://10.180.240.61:554/stream`）采集。地址变更时更新 tools/observation.py 的 PHONE_STREAMS。
+
+阶段程序调用 `observe_phone(ctx.runtime)`。返回的 `rgb` 指向独立 JPG，最新一帧索引在 `runtime/observations/phone/metadata.json`，调用摘要写入 history.jsonl。手机可辅助查看场景与量筒刻度。received_at 是本机收帧时间，手机画面缺少同步机器人位姿与深度。定量读数需单独标定视角与误差。
+
 ## 评分
 
 运行 `python3 -m evaluation.scoring < trials.json > evaluation/results/scores.json`。输入按顺序排列的三条 JSON 数组记录，每条含 trial、color（英文小写实际液体颜色）、volume_ml（最终人工读数）和五个布尔字段 grasp、moved、poured、stable、returned，分别表示抓起、实际移动、入筒、量取后在 B 放稳、随后返回归位。输出各项得分和三次平均。

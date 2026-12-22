@@ -6,6 +6,7 @@
 |---|---|---|---|
 | observation.observe_head() | head 光学系，已同步配准 | 时间、位姿、RGB JPG 和深度 NPY 路径，尺度见标定 | 深度无效、不同步 |
 | observation.observe_wrist(arm) | 对应 wrist 光学系 | 同上，仅 JPG，侧别匹配 | 遮挡、帧过期 |
+| observation.observe_phone(network="tailscale") | iPhone OctoStream 外部 RGB，像素坐标，可选 lan | 单帧 JPG 路径、宽高、本机收帧时间 received_at | RTSP 超时或解码失败 |
 | manipulation.get_ee_pose(arm) | 有效位姿流 | 最新 T_arm_ee，4×4，m | 流中断、参考系未知 |
 | manipulation.move_ee_relative(arm, delta_m) | arm 系三维平移，姿态固定，起点已知 | 实测末端到达容差内 | 起点变化、不可达 |
 | manipulation.move_ee_absolute(arm, pose) | 目标 T_arm_ee | 同上 | 限位、碰撞 |

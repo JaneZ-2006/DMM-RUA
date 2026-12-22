@@ -2,6 +2,11 @@ import time
 
 from .runtime import read, save
 
+PHONE_STREAMS = {
+    "tailscale": "rtsp://100.104.31.114:554/stream",
+    "lan": "rtsp://10.180.240.61:554/stream",
+}
+
 
 def check_frame(rt, frame, pose):
     ttl = rt.calibration["controller"]["observation_ttl_s"]
@@ -51,3 +56,46 @@ def observe_head(rt):
 
 def observe_wrist(rt, arm):
     return capture(rt, "observe_wrist", arm + "_wrist")
+
+
+def observe_phone(rt, network="tailscale"):
+    """Capture one external RGB frame. Reception time is not an exposure timestamp."""
+    def acquire(action_id):
+        import cv2
+
+        stream = cv2.VideoCapture(
+            PHONE_STREAMS[network], cv2.CAP_FFMPEG,
+            [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000],
+        )
+        try:
+            ok, pixels = stream.read()
+            received_at = time.time()
+        finally:
+            stream.release()
+        if not ok:
+            raise RuntimeError(f"OctoStream frame unavailable via {network}")
+
+        folder = rt.directory / "observations/phone"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{action_id}.jpg"
+        if not cv2.imwrite(str(path), pixels):
+            raise OSError(f"could not save {path}")
+        height, width = pixels.shape[:2]
+        frame = dict(camera="phone", network=network, received_at=received_at,
+                     run_id=rt.task["run_id"], width=width, height=height, rgb=str(path))
+        save(folder / "metadata.json", frame)
+        return frame
+
+    return rt.call("observe_phone", {"network": network}, acquire)
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+
+    from .runtime import Runtime
+
+    parser = argparse.ArgumentParser(description="Capture an OctoStream phone frame")
+    parser.add_argument("--network", choices=PHONE_STREAMS, default="tailscale")
+    args = parser.parse_args()
+    print(json.dumps(observe_phone(Runtime(), args.network)))
