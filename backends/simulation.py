@@ -88,28 +88,34 @@ class Simulation(OfflineBackend):
                              gripper_contact=False, bottle_stable=True)
         elif action == "move_ee_absolute":
             self.ee_pose = params["pose"]
-            state["arm_joints_rad"][params["arm"]] = None  # No simulated inverse kinematics.
+            # 只为回程反馈构造两维模拟关节，不代表真机逆解。
+            home = self.rt.calibration["arms"][params["arm"]]["home_joints_rad"]
+            state["arm_joints_rad"][params["arm"]] = [a + self.ee_pose[i][3] for i, a in enumerate(home)]
+            final = params["final_step"]
             state["ee_reached"] = True
             if params["waypoint"] == "grasp":
-                state.update(grasp_aligned=True, next_allowed_actions=["close_gripper"])
+                state["grasp_aligned"] = final
+                if final:
+                    state["next_allowed_actions"] = ["move_ee_absolute", "close_gripper"]
             elif params["waypoint"] == "lift":
                 state.update(bottle_held=True, grip_verified=True, slip_free=True, upright=True,
                              held_bottle={key: params[key] for key in ("arm", "color", "candidate_id")},
-                             next_allowed_actions=["return_home"])
-            elif params["waypoint"] == "lower":
+                             next_allowed_actions=["return_home" if final else "move_ee_absolute"])
+            elif params["waypoint"] == "lower" and final:
                 state.update(bottle_supported=True, at_target=True, slot_free=False,
                              next_allowed_actions=["open_gripper"])
-            elif params["waypoint"] == "retreat":
+            elif params["waypoint"] == "retreat" and final:
                 state.update(gripper_clear=True, next_allowed_actions=["return_home"])
         elif action == "close_gripper":
             state.update(gripper_open=False, gripper_contact=True,
                          next_allowed_actions=["move_ee_absolute"])
         elif action == "return_home":
-            self.ee_pose = transform(0, 0, 0)
             state["arm_joints_rad"][params["arm"]] = params["joints_rad"][:]
-            placing_next = plan["phase"] == "A_PICK" and "TABLE_PLACE" in self.rt.stages
-            state.update(transport_ready=state["bottle_held"],
-                         next_allowed_actions=["move_ee_absolute"] if placing_next else [])
+            if params["final_step"]:
+                self.ee_pose = transform(0, 0, 0)
+                placing_next = plan["phase"] == "A_PICK" and "TABLE_PLACE" in self.rt.stages
+                state.update(transport_ready=state["bottle_held"],
+                             next_allowed_actions=["move_ee_absolute"] if placing_next else [])
         else:
             raise ValueError(action)
         state.update(action_id=plan["action_id"], action_status="COMPLETED",

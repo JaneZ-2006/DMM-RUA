@@ -39,7 +39,9 @@ class StageContext:
 
     def act(self, action, **params):
         if self.remaining <= 0:
-            raise Halt("stage action budget exhausted", Status.REPLAN_REQUIRED)
+            # 安全检查：执行过任何一步后保留 pending，禁止从头重放。
+            status = Status.BLOCKED if self.executed else Status.REPLAN_REQUIRED
+            raise Halt("stage action budget exhausted", status)
         self.runtime.supervisor.check()
         if action not in self.state["next_allowed_actions"]:
             raise Halt("action unavailable: " + action)

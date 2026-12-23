@@ -8,7 +8,9 @@ from tools.experience import attempt, retrieve
 from tools.runtime import read, save
 
 
-def run_stage(rt, budget=12):
+def run_stage(rt, budget=None):
+    if budget is None:
+        budget = rt.calibration.get("incremental", {}).get("stage_budget") or 12
     stage = rt.task["current_stage"]
     task_path = rt.directory / "task.json"
     if not stage or read(task_path) != rt.task:
@@ -55,7 +57,7 @@ def run_stage(rt, budget=12):
     return result
 
 
-def run_task(rt, budget=12):
+def run_task(rt, budget=None):
     while rt.task["current_stage"]:
         result = run_stage(rt, budget)
         if result.status != Status.SUCCESS:

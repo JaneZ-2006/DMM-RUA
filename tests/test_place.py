@@ -1,5 +1,6 @@
 import json
 import unittest
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -38,17 +39,21 @@ class PlaceTests(unittest.TestCase):
         sim = Simulation("left")
         report = evaluate(self.root, sim, 2, workflow="place")
         self.assertEqual(report["status"], Status.SUCCESS)
-        self.assertEqual(report["actions"], ["above", "lower", "open_gripper", "retreat", "return_home"])
+        self.assertEqual([name for name, _ in groupby(report["actions"])],
+                         ["above", "lower", "open_gripper", "retreat", "return_home"])
         self.assertEqual(sim.rt.task["completed_stages"], ["TABLE_PLACE"])
         self.assertIsNone(sim.rt.task["current_stage"])
         self.assertFalse(sim.data["bottle_held"])
         self.assertTrue(sim.data["gripper_clear"] and sim.data["bottle_stable"])
         path = read(self.root / "runtime/place_path.json")
         plans = [e["params"]["params"] for e in self.events() if e["action"] == "validate_motion"]
-        self.assertEqual(len(plans), 5)
+        self.assertEqual(len(plans), len(report["actions"]))
+        self.assertGreater(len(plans), 5)
         self.assertTrue(all(p["arm"] == "left" for p in plans))
-        for p in (plans[0], plans[1], plans[3]):
-            self.assertEqual(p["pose"], path[p["waypoint"]])
+        for key in ("above", "lower", "retreat"):
+            steps = [p for p in plans if p.get("waypoint") == key]
+            self.assertGreater(len(steps), 1)
+            self.assertEqual(steps[-1]["pose"], path[key])
         self.assertFalse(plans[-1]["maintain_grip"])
         self.assertEqual(sim.data["arm_joints_rad"]["left"], path["home_joints_rad"])
         replay = evaluate(self.root, Replay(self.events()), 2, workflow="place")

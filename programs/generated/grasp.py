@@ -2,8 +2,11 @@
 from dataclasses import asdict
 
 from pick import HeldBottle, pick_and_home, plan_path
+from pick.planner import approach_step_m
 from runtime.stage_result import Halt, Status
-from tools.manipulation import get_ee_pose, require_home
+from tools.geometry import approach_and_lift
+from tools.incremental import IncrementalMotion
+from tools.manipulation import require_home
 from tools.runtime import save
 
 
@@ -24,9 +27,16 @@ class StageArm:
         self.target = dict(arm=self.arm, color=candidate["color"], candidate_id=candidate["id"])
         self.origin = candidate["origin"]
         self.grasp = candidate["grasp"]
+        self.motion = IncrementalMotion(ctx, self.arm, self._act, step_limit=self._step_limit)
+
+    def _step_limit(self, waypoint, start):
+        limits = self.motion.limits
+        if waypoint in ("pregrasp", "grasp"):
+            return approach_step_m(start, self.grasp, limits)
+        return limits["max_step_m"]
 
     def _act(self, action, **params):
-        self.ctx.act(action, **self.target, **params)
+        self.ctx.act(action, **self.target, source_sequence=self.ctx.state["sequence"], **params)
         self._require_station()
 
     def _require_station(self):
@@ -43,21 +53,44 @@ class StageArm:
         if ctx.state["bottle_held"] is not False:
             raise Halt("pick requires an empty gripper")
         require_home(ctx.calibration, ctx.state, self.arm)
-        start = get_ee_pose(ctx.runtime, self.arm)
-        return plan_path(start, self.grasp, ctx.calibration["arms"][self.arm])
+        # 安全检查：精靠步长须能从反馈分辨，且不能放宽已有的单步上限。
+        limits = self.motion.limits
+        fraction, fine = limits["approach_fraction"], limits["fine_step_m"]
+        if (fraction is None or not 0 < fraction < 1 or fine is None
+                or not limits["position_tolerance_m"] < fine <= limits["max_step_m"]):
+            raise Halt("invalid approach step calibration")
+        path = plan_path(self.motion.pose(), self.grasp, self.motion.config)
+        self.motion.reserve(path, ("pregrasp", "grasp", "lift"), gripper_actions=2)
+        return path
 
     def open_gripper(self, path):
-        # 安全检查：开爪前将整条路径交给校验器，确认开到位才伸臂。
-        self._act("open_gripper", path=asdict(path), source_sequence=self.ctx.state["sequence"])
+        # 安全检查：先送审参考路径和回程条件，确认开到位才伸臂。
+        self._act("open_gripper", path=asdict(path))
         self.ctx.require("gripper_open")
 
+    def _observe(self, waypoint):
+        # 安全检查：只追踪已选中的工作臂与瓶子，观测丢失后不沿旧路径继续。
+        self.ctx.require("origin_verified")
+        for candidate in self.ctx.state["grasp_candidates"]:
+            if (candidate["id"] == self.target["candidate_id"] and candidate["arm"] == self.arm
+                    and candidate["color"] == self.target["color"] and candidate["feasible"] is True):
+                self.grasp = candidate["grasp"]
+                if waypoint == "pregrasp":
+                    return approach_and_lift(self.grasp, self.motion.config)[0]
+                return self.grasp
+        raise Halt("lost selected grasp candidate")
+
+    def _require_held(self):
+        self.ctx.require("grip_verified", "bottle_held", "slip_free", "upright")
+
     def move_to(self, waypoint, pose):
-        self._act("move_ee_absolute", waypoint=waypoint, pose=pose)
-        # 安全检查：试提后确认瓶随爪运动且无滑动，才允许持瓶回程。
         if waypoint == "lift":
-            self.ctx.require("ee_reached", "grip_verified", "bottle_held", "slip_free", "upright")
+            # 从闭爪实测位姿只计算一次提起目标，防止每步叠加提起高度。
+            _, lift = approach_and_lift(self.motion.pose(), self.motion.config)
+            self.motion.move("lift", pose, self._require_held, observe=lambda: lift)
         else:
-            self.ctx.require("ee_reached", "gripper_open")
+            self.motion.move(waypoint, pose, lambda: self.ctx.require("gripper_open"),
+                             observe=lambda: self._observe(waypoint))
 
     def close_gripper(self):
         # 安全检查：对准后才能闭爪，确认接触后才能试提。
@@ -66,10 +99,7 @@ class StageArm:
         self.ctx.require("gripper_contact")
 
     def return_home_holding(self, joints_rad):
-        self._act("return_home", joints_rad=joints_rad, maintain_grip=True)
-        # 安全检查：核对回程后的实测关节和持瓶反馈。
-        require_home(self.ctx.calibration, self.ctx.state, self.arm)
-        self.ctx.require("bottle_held", "grip_verified", "slip_free", "upright")
+        self.motion.home(joints_rad, maintain_grip=True, check=self._require_held)
         return HeldBottle(origin=self.origin, **self.target)
 
 

@@ -1,7 +1,7 @@
-"""执行前一次性规划关键位姿。插值、碰撞检测和限位由控制器和校验器负责。"""
+"""生成抓取参考位姿。接近过程中根据同一瓶子的最新观测更新目标。"""
 from dataclasses import dataclass
 
-from tools.geometry import Pose, approach_and_lift
+from tools.geometry import Pose, approach_and_lift, position_distance
 
 
 @dataclass(frozen=True)
@@ -11,6 +11,13 @@ class PickPath:
     grasp: Pose
     lift: Pose
     home_joints_rad: list[float]
+
+
+def approach_step_m(start: Pose, grasp: Pose, limits: dict) -> float:
+    """用实测末端到闭爪目标的距离调节步长，跨过预抓取点时沿用同一尺度。"""
+    remaining = position_distance(start, grasp)
+    step = max(limits["fine_step_m"], remaining * limits["approach_fraction"])
+    return min(step, limits["max_step_m"])
 
 
 def plan_path(start: Pose, grasp: Pose, config: dict) -> PickPath:

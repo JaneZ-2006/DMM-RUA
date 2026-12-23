@@ -39,6 +39,18 @@
       "lift_arm_m": null
     }
   },
+  "incremental": {
+    "max_step_m": null,
+    "approach_fraction": null,
+    "fine_step_m": null,
+    "max_rotation_rad": null,
+    "max_joint_step_rad": null,
+    "position_tolerance_m": null,
+    "rotation_tolerance_rad": null,
+    "max_target_shift_m": null,
+    "max_target_rotation_rad": null,
+    "stage_budget": null
+  },
   "cameras": {
     "head": {
       "K": null,

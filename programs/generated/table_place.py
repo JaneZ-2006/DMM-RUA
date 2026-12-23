@@ -3,7 +3,9 @@ from dataclasses import asdict
 
 from place import place_and_home, plan_path
 from runtime.stage_result import Halt, Status
-from tools.manipulation import get_ee_pose, require_home
+from tools.geometry import approach_and_lift, bottle_to_ee
+from tools.incremental import IncrementalMotion
+from tools.manipulation import require_home
 from tools.runtime import save
 
 
@@ -18,6 +20,7 @@ class StageArm:
         self.arm = bottle["arm"]
         self.bottle = dict(arm=self.arm, color=bottle["color"], candidate_id=bottle["candidate_id"])
         self.target = target
+        self.motion = IncrementalMotion(ctx, self.arm, self._act)
 
     def _require_held(self):
         self.ctx.require("bottle_held", "grip_verified", "slip_free", "upright")
@@ -26,7 +29,8 @@ class StageArm:
             raise Halt("held bottle or arm mismatch")
 
     def _act(self, action, **params):
-        self.ctx.act(action, **self.bottle, target_id=self.target["id"], **params)
+        self.ctx.act(action, **self.bottle, target_id=self.target["id"],
+                     source_sequence=self.ctx.state["sequence"], **params)
         self.ctx.require("base_stopped", "localization_valid")
 
     def plan(self):
@@ -35,24 +39,37 @@ class StageArm:
         ctx.require("base_stopped", "localization_valid", "slot_free")
         self._require_held()
         require_home(ctx.calibration, ctx.state, self.arm)
-        start = get_ee_pose(ctx.runtime, self.arm)
-        return plan_path(start, self.target["T_arm_bottle"], ctx.state["T_ee_bottle"],
-                         ctx.calibration["arms"][self.arm])
+        path = plan_path(self.motion.pose(), self.target["T_arm_bottle"], ctx.state["T_ee_bottle"],
+                         self.motion.config)
+        self.motion.reserve(path, ("above", "lower", "retreat"), gripper_actions=1)
+        return path
+
+    def _observe(self, above=False):
+        target = self.ctx.state.get("table_target")
+        # 安全检查：在同一空位上更新落点，不能换成另一个目标。
+        if not target or target["id"] != self.target["id"]:
+            raise Halt("table target changed")
+        self.target = target
+        lower = bottle_to_ee(target["T_arm_bottle"], self.ctx.state["T_ee_bottle"])
+        return approach_and_lift(lower, self.motion.config)[1] if above else lower
 
     def move_above(self, path):
-        self._act("move_ee_absolute", waypoint="above", pose=path.above,
-                  path=asdict(path), source_sequence=self.ctx.state["sequence"])
-        self._require_held()
-        self.ctx.require("ee_reached", "slot_free")
-        # 安全检查：上方复核的空位必须仍是规划时选定的目标。
-        if self.ctx.state["table_target"]["id"] != self.target["id"]:
-            raise Halt("table target changed")
+        def check():
+            self._require_held()
+            self.ctx.require("slot_free")
+
+        self.motion.move("above", path.above, check, observe=lambda: self._observe(above=True),
+                         path=asdict(path))
 
     def lower(self, pose):
-        self._act("move_ee_absolute", waypoint="lower", pose=pose)
-        self._require_held()
+        def check():
+            self._require_held()
+            if not self.ctx.state.get("bottle_supported"):
+                self.ctx.require("slot_free")
+
+        self.motion.move("lower", pose, check, observe=self._observe)
         # 安全检查：到达目标高度不代表桌面已支撑瓶底。
-        self.ctx.require("ee_reached", "at_target", "bottle_supported")
+        self.ctx.require("at_target", "bottle_supported")
 
     def _require_released(self):
         # 安全检查：确认瓶子放稳且不再随爪，才可退离和回程。
@@ -65,14 +82,17 @@ class StageArm:
         self._require_released()
 
     def retreat(self, pose):
-        self._act("move_ee_absolute", waypoint="retreat", pose=pose)
+        retreat, _ = approach_and_lift(self.motion.pose(), self.motion.config)
+        self.motion.move("retreat", pose, self._require_released, observe=lambda: retreat)
         # 安全检查：夹爪离开瓶身后才允许空爪归零。
-        self._require_released()
-        self.ctx.require("ee_reached", "gripper_clear")
+        self.ctx.require("gripper_clear")
 
     def return_home_empty(self, joints_rad):
-        self._act("return_home", joints_rad=joints_rad, maintain_grip=False)
-        require_home(self.ctx.calibration, self.ctx.state, self.arm)
+        def check():
+            self._require_released()
+            self.ctx.require("gripper_clear")
+
+        self.motion.home(joints_rad, maintain_grip=False, check=check)
 
 
 def run(ctx):
@@ -86,4 +106,4 @@ def run(ctx):
          dict(run_id=ctx.task["run_id"], calibration_id=ctx.calibration["calibration_id"],
               source_sequence=ctx.state["sequence"], target=target, **device.bottle, **asdict(path)))
     place_and_home(device, path)
-    return ctx.complete(**device.bottle, target=target)
+    return ctx.complete(**device.bottle, target=device.target)

@@ -1,4 +1,4 @@
-"""用当前桌面目标和夹持关系一次性规划放瓶路径。"""
+"""根据最新桌面目标和夹持关系计算放瓶参考位姿。"""
 from dataclasses import dataclass
 
 from tools.geometry import Pose, approach_and_lift, bottle_to_ee

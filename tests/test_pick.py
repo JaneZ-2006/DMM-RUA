@@ -1,5 +1,6 @@
 import json
 import unittest
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -44,21 +45,23 @@ class PickTests(unittest.TestCase):
         result = evaluate(self.root, sim, 1)
         self.assertEqual(result["status"], Status.SUCCESS)
         self.assertEqual(result["arm"], "left")
-        self.assertEqual(result["actions"], ["open_gripper", "pregrasp", "grasp",
-                                              "close_gripper", "lift", "return_home"])
+        self.assertEqual([name for name, _ in groupby(result["actions"])],
+                         ["open_gripper", "pregrasp", "grasp", "close_gripper", "lift", "return_home"])
         self.assertTrue(sim.data["bottle_held"])
         self.assertFalse(sim.data["gripper_open"])
         self.assertEqual(sim.rt.task["completed_stages"], ["A_PICK"])
         self.assertIsNone(sim.rt.task["current_stage"])
         events = self.events()
         plans = [e["params"] for e in events if e["action"] == "validate_motion"]
-        self.assertEqual(len(plans), 6)
+        self.assertEqual(len(plans), len(result["actions"]))
+        self.assertGreater(len(plans), 6)
         self.assertTrue(all(p["params"]["arm"] == "left" for p in plans))
         path = read(self.root / "runtime/pick_path.json")
         self.assertEqual(path["source_sequence"], 101)
-        for plan in (plans[1], plans[2], plans[4]):
-            params = plan["params"]
-            self.assertEqual(params["pose"], path[params["waypoint"]])
+        for key in ("pregrasp", "grasp", "lift"):
+            steps = [p["params"] for p in plans if p["params"].get("waypoint") == key]
+            self.assertGreater(len(steps), 1)
+            self.assertEqual(steps[-1]["pose"], path[key])
         self.assertTrue(plans[-1]["params"]["maintain_grip"])
         self.assertEqual(plans[-1]["params"]["joints_rad"], path["home_joints_rad"])
         self.assertEqual(evaluate(self.root, Replay(events), 1)["status"], Status.SUCCESS)
