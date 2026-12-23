@@ -23,7 +23,14 @@ class Replay(OfflineBackend):
         state = event["result"].copy()
         if state.get("action_id"):
             state["action_id"] = self.ids[state["action_id"]]
-        return self.snapshot(state)
+        # A_PICK binds its first command to the original observation sequence.
+        return dict(self.snapshot(state), sequence=state["sequence"])
+
+    def get_ee_pose(self, arm):
+        event = self.next_event()
+        if event["action"] != "get_ee_pose" or event["params"]["arm"] != arm:
+            raise ValueError("unexpected end-effector observation")
+        return event["result"]
 
     def execute(self, plan, ticket):
         self.rt.validator.consume(plan, ticket)

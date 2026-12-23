@@ -19,7 +19,7 @@ def retrieve(rt, task, obj, success=True, *, mode=None):
 
 
 @contextmanager
-def attempt(rt, task, obj, program, before=None):
+def attempt(rt, task, obj, program):
     root = rt.directory.parent / "experience"
     identifier = uuid4().hex
     folder = root / (".pending-" + identifier)
@@ -27,14 +27,12 @@ def attempt(rt, task, obj, program, before=None):
     source = Path(program).read_bytes()
     (folder / "program.py").write_bytes(source)
     shutil.copyfile(rt.directory / "state.json", folder / "state.json")
-    if before:
-        shutil.copyfile(before["rgb"], folder / "before.jpg")
     save(folder / "task.json", rt.task)
-    outcome = dict(success=False, after=None, lessons=[], source=source)
+    outcome = dict(success=False, source=source)
     start = time.monotonic()
     try:
         yield outcome
-        if outcome["success"] is True and not (outcome["after"] or outcome.get("feedback")):
+        if outcome["success"] is True and not outcome.get("feedback"):
             raise ValueError("success requires final evidence")
     except BaseException as exc:
         outcome.update(success=False, exception=repr(exc))
@@ -44,13 +42,8 @@ def attempt(rt, task, obj, program, before=None):
         path = ("successful/" if success else "failed/") + identifier
         entry = dict(path=path, mode=getattr(rt.backend, "mode", None), task=task, object=obj, success=success,
                      run_id=rt.task["run_id"], calibration_id=rt.calibration["calibration_id"])
-        after = outcome.get("after")
-        if after:
-            shutil.copyfile(after["rgb"], folder / "after.jpg")
         save(folder / "metadata.json", dict(**entry, initial_state="state.json",
-             program="program.py", observation_before="before.jpg" if before else None,
-             observation_after="after.jpg" if after else None, before=before, after=after,
-             execution_time_s=time.monotonic() - start, lessons=outcome["lessons"],
+             program="program.py", execution_time_s=time.monotonic() - start,
              feedback=outcome.get("feedback"), exception=outcome.get("exception")))
         index = root / "index.json"
         entries = read(index)

@@ -4,8 +4,13 @@ from pathlib import Path
 from tools.runtime import ROOT, read
 from runtime.stage_result import Halt, Status
 
-PROGRAMS = dict(A_PICK="grasp", TO_B="transport", ALIGN="align", POUR="pour",
-                RETURN_A="return_to_source", PLACE="place")
+PROGRAMS = {"A_PICK": "grasp", "TABLE_PLACE": "table_place"}
+
+WORKFLOWS = {
+    "pick": ["A_PICK"],
+    "place": ["TABLE_PLACE"],
+    "pick-place": ["A_PICK", "TABLE_PLACE"],
+}
 
 
 def resolve(rt, stage, matches):

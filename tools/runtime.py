@@ -3,9 +3,10 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from runtime.supervisor import Supervisor
+
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = {1: ("blue", 40), 2: ("red", 30), 3: ("green", 20)}
-STAGES = "A_PICK TO_B ALIGN POUR VERIFY_B RETURN_A DONE".split()
+TARGETS = {1: "blue", 2: "red", 3: "green"}
 
 
 def read(path):
@@ -22,11 +23,11 @@ def save(path, value):
 class Runtime:
     """One writer per runtime directory. The backend owns live state and interlocks."""
 
-    stages = STAGES
-
-    def __init__(self, backend=None, validator=None, root=ROOT):
+    def __init__(self, backend=None, validator=None, root=ROOT, *, stages=("A_PICK",)):
         self.backend = backend
         self.validator = validator
+        self.supervisor = Supervisor(backend)
+        self.stages = list(stages)
         self.directory = Path(root) / "runtime"
         self.calibration = read(Path(root) / "knowledge/calibration.json")
         self.task = read(self.directory / "task.json")
@@ -34,9 +35,8 @@ class Runtime:
     def start(self, trial, *, metadata=None):
         if self.task["current_stage"]:
             raise RuntimeError("active trial")
-        color, volume = TARGETS[trial]
-        task = dict(run_id=uuid4().hex, trial=trial, target_color=color,
-                    target_volume_ml=volume, current_stage=self.stages[0],
+        task = dict(run_id=uuid4().hex, trial=trial, target_color=TARGETS[trial],
+                    current_stage=self.stages[0],
                     completed_stages=[], remaining_stages=self.stages.copy(), evidence={})
         if metadata:
             task["session"] = metadata
@@ -44,6 +44,8 @@ class Runtime:
         self.task = task
 
     def refresh_state(self):
+        self.supervisor.check()
+
         def acquire(_):
             snapshot = self.backend.state()
             expected = dict(run_id=self.task["run_id"], trial=self.task["trial"],
@@ -78,11 +80,11 @@ class Runtime:
         save(self.directory / "task.json", task)
         self.task = task
 
-    def call(self, action, params, operation, *, human_confirmation=False, redact=False):
+    def call(self, action, params, operation, *, redact=False):
         event = dict(run_id=self.task["run_id"], trial=self.task["trial"],
                      phase=self.task["current_stage"], action_id=uuid4().hex,
                      timestamp=time.time(), action=action, params=params,
-                     human_confirmation=human_confirmation, exception=None, result=None)
+                     exception=None, result=None)
         start = time.monotonic()
         try:
             result = operation(event["action_id"])

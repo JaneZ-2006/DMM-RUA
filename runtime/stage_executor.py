@@ -15,7 +15,7 @@ def run_stage(rt, budget=12):
         raise ValueError("no current stage or stale session")
     if rt.task.get("pending"):
         return StageResult(Status.BLOCKED, "unresolved prior attempt")
-    color = rt.task["target_color"] if stage in ("A_PICK", "POUR", "PLACE") else "shared"
+    color = rt.task["target_color"]
     matches = retrieve(rt, stage, color, mode=rt.backend.mode)
     try:
         program, digest, reused = resolve(rt, stage, matches)

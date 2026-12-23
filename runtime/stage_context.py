@@ -1,9 +1,6 @@
 from runtime.stage_result import Halt, StageResult, Status
 from tools.motion_validator import motion
 
-POUR_FEEDBACK = ("base_stopped", "bottle_held", "upright", "flow_stopped",
-                 "liquid_settled", "cylinder_stable_in_B", "reading_valid")
-
 
 class StageContext:
     def __init__(self, runtime, state, experience, budget):
@@ -63,26 +60,15 @@ class StageContext:
         self.check()
         if not self.state.get("evidence"):
             raise Halt("missing final evidence")
-        if stage != "POUR" and not self.executed:
+        if not self.executed:
             raise Halt("no new execution feedback")
-        if stage == "POUR":
-            self.require(*POUR_FEEDBACK)
-            if not result.artifacts.get("verified_B") or self.state["volume_mL"] <= 0:
-                raise Halt("incomplete VERIFY_B")
-            return
         self.require("base_stopped")
         if stage == "A_PICK":
             self.require("bottle_held", "grip_verified", "transport_ready")
             if not result.artifacts.get("origin") or not result.artifacts.get("arm"):
                 raise Halt("incomplete grasp handoff")
-        elif stage in ("TO_B", "RETURN_A"):
-            self.require("base_moved", "within_tolerance", "localization_valid", "bottle_held")
-            if self.state["base_station"] != ("B" if stage == "TO_B" else "A"):
-                raise Halt("wrong station")
-        elif stage == "ALIGN":
-            self.require("alignment_valid", "return_path_clear", "readout_visible",
-                         "bottle_held", "cylinder_stable_in_B")
-        elif stage == "PLACE":
-            self.require("at_origin", "bottle_stable", "gripper_clear")
+        elif stage == "TABLE_PLACE":
+            # 安全检查：空爪回零后仍须观测到瓶子在指定桌面位置直立放稳。
+            self.require("at_target", "upright", "gripper_open", "bottle_stable", "gripper_clear")
             if self.state.get("bottle_held") is not False:
                 raise Halt("release unconfirmed")

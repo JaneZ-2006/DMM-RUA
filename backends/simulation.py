@@ -1,7 +1,7 @@
 import time
 from contextlib import AbstractContextManager
+from copy import deepcopy
 from uuid import uuid4
-
 
 
 class OfflineValidator:
@@ -44,17 +44,36 @@ class Simulation(OfflineBackend):
 
     mode = "simulation"
 
+    def __init__(self, arm="right"):
+        self.arm = arm
+
     def bind(self, rt):
         super().bind(rt)
+        self.ee_pose = transform(0, 0, 0)
+        joints = {arm: deepcopy(config["home_joints_rad"]) for arm, config in rt.calibration["arms"].items()}
         self.data = dict(feedback_valid=True, fault=None, base_stopped=True,
                          base_station="A", localization_valid=True, bottle_held=False,
-                         origin_verified=True, volume_mL=0, volume_error_mL=0,
-                         next_allowed_actions=["grasp"], evidence=["sim:start"],
-                         grasp_candidates=[dict(color=rt.task["target_color"], arm="right",
-                                                id="sample", feasible=True, origin=transform(1, 2, 3))])
+                         origin_verified=True,
+                         arm_joints_rad=joints, next_allowed_actions=["open_gripper"],
+                         evidence=["sim:start"],
+                         grasp_candidates=[dict(color=rt.task["target_color"], arm=self.arm,
+                                                id="sample", feasible=True, origin=transform(1, 2, 3),
+                                                grasp=transform(0.3, 0, 0))])
+        if "TABLE_PLACE" in rt.stages:
+            self.data.update(table_target=dict(id="desk", T_arm_bottle=transform(0.35, 0.1, -0.05)),
+                             slot_free=True, T_ee_bottle=transform(0.05, 0, -0.05))
+        if rt.task["current_stage"] == "TABLE_PLACE":
+            self.data.update(held_bottle=dict(arm=self.arm, color=rt.task["target_color"],
+                                              candidate_id="sample"),
+                             bottle_held=True, grip_verified=True, slip_free=True, upright=True,
+                             gripper_open=False, next_allowed_actions=["move_ee_absolute"])
+
+    def get_ee_pose(self, arm):
+        return self.ee_pose
 
     def state(self):
-        return self.snapshot(dict(self.data, timestamp=time.time()))
+        # 新一帧的瓶子或目标变化不能改写上一阶段的交接证据。
+        return self.snapshot(dict(deepcopy(self.data), timestamp=time.time()))
 
     def execute(self, plan, ticket):
         self.rt.validator.consume(plan, ticket)
@@ -62,27 +81,35 @@ class Simulation(OfflineBackend):
         if action not in self.data["next_allowed_actions"]:
             raise ValueError(action)
         state = self.data
-        if action == "grasp":
-            state.update(bottle_held=True, grip_verified=True, transport_ready=True,
-                         next_allowed_actions=["navigate_to"])
-        elif action == "navigate_to":
-            state.update(base_moved=True, within_tolerance=True, base_station=params["station"],
-                         alignment_valid=False)
-            if params["station"] == "B":
-                state.update(rim=[0, 1, 2], cylinder_stable_in_B=True, empty_baseline=True,
-                             next_allowed_actions=["align"])
-            else:
-                state.update(tray_A=transform(1, 0, 0), slot_free=True, next_allowed_actions=["place"])
-        elif action == "align":
-            state.update(alignment_valid=True, return_path_clear=True, readout_visible=True,
-                         reading_valid=True, upright=True, flow_stopped=True, liquid_settled=True,
-                         applicable_profiles=["sample"], next_allowed_actions=["pour_increment"])
-        elif action == "pour_increment":
-            state["volume_mL"] += self.rt.calibration["pour_profiles"][0]["range_mL"][0]
-            state.update(next_allowed_actions=["pour_increment", "navigate_to"])
-        elif action == "place":
-            state.update(bottle_held=False, bottle_stable=True, gripper_clear=True,
-                         at_origin=True, next_allowed_actions=[])
+        if action == "open_gripper":
+            state.update(gripper_open=True, next_allowed_actions=["move_ee_absolute"])
+            if plan["phase"] == "TABLE_PLACE":
+                state.update(bottle_held=False, held_bottle=None, grip_verified=False,
+                             gripper_contact=False, bottle_stable=True)
+        elif action == "move_ee_absolute":
+            self.ee_pose = params["pose"]
+            state["arm_joints_rad"][params["arm"]] = None  # No simulated inverse kinematics.
+            state["ee_reached"] = True
+            if params["waypoint"] == "grasp":
+                state.update(grasp_aligned=True, next_allowed_actions=["close_gripper"])
+            elif params["waypoint"] == "lift":
+                state.update(bottle_held=True, grip_verified=True, slip_free=True, upright=True,
+                             held_bottle={key: params[key] for key in ("arm", "color", "candidate_id")},
+                             next_allowed_actions=["return_home"])
+            elif params["waypoint"] == "lower":
+                state.update(bottle_supported=True, at_target=True, slot_free=False,
+                             next_allowed_actions=["open_gripper"])
+            elif params["waypoint"] == "retreat":
+                state.update(gripper_clear=True, next_allowed_actions=["return_home"])
+        elif action == "close_gripper":
+            state.update(gripper_open=False, gripper_contact=True,
+                         next_allowed_actions=["move_ee_absolute"])
+        elif action == "return_home":
+            self.ee_pose = transform(0, 0, 0)
+            state["arm_joints_rad"][params["arm"]] = params["joints_rad"][:]
+            placing_next = plan["phase"] == "A_PICK" and "TABLE_PLACE" in self.rt.stages
+            state.update(transport_ready=state["bottle_held"],
+                         next_allowed_actions=["move_ee_absolute"] if placing_next else [])
         else:
             raise ValueError(action)
         state.update(action_id=plan["action_id"], action_status="COMPLETED",

@@ -31,8 +31,5 @@ class RealBackend:
         self.runtime.supervisor.check()
         return self.device.execute(plan, ticket)
 
-    def capture(self, camera):
-        return self.device.capture(camera)
-
     def get_ee_pose(self, arm):
         return self.device.get_ee_pose(arm)

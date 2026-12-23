@@ -7,7 +7,6 @@
   "sequence": null,
   "calibration_id": null,
   "color": null,
-  "target_mL": null,
   "action_id": null,
   "action_status": null,
   "base_station": null,
@@ -15,12 +14,13 @@
   "localization_valid": null,
   "bottle_held": null,
   "bottle_origin": null,
-  "alignment_valid": null,
-  "cylinder_stable_in_B": null,
-  "volume_mL": null,
-  "volume_error_mL": null,
   "last_progress_at": null,
   "fault": null,
   "next_allowed_actions": [],
-  "evidence": []
+  "evidence": [],
+  "arm_joints_rad": {},
+  "grasp_candidates": [],
+  "held_bottle": null,
+  "table_target": null,
+  "T_ee_bottle": null
 }

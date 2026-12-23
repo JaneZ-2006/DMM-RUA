@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from backends.replay import Replay
 from backends.simulation import OfflineValidator, Simulation
-from evaluation.program_reuse import summarize
+from runtime.program_registry import WORKFLOWS
 from runtime.session import session
 from runtime.stage_executor import run_task
 from tools.runtime import ROOT, TARGETS, read, save
@@ -22,24 +22,38 @@ def prepare(root, calibration):
 
 def simulated_calibration(trial):
     calibration = read(ROOT / "knowledge/calibration.json")
-    dose = TARGETS[trial][1] / 2
-    calibration.update(calibration_id=f"fixture-{trial}",
-                       pour_profiles=[dict(id="sample", range_mL=[dose, dose])])
+    # Synthetic joint coordinates for contract tests only.
+    calibration["frames"]["joint_order"] = ["sim_1", "sim_2"]
+    for arm, joints in (("left", [0.1, -0.2]), ("right", [-0.1, 0.2])):
+        calibration["arms"][arm].update(home_joints_rad=joints, home_tolerance_rad=0.01,
+                                        approach_ee_m=[0.1, 0, 0], lift_arm_m=[0, 0, 0.1])
+    calibration["calibration_id"] = f"fixture-manipulation-v3-{trial}"
     return calibration
 
 
-def evaluate(root, backend, trial):
-    with session(root, backend, OfflineValidator(), trial) as rt:
+def evaluate(root, backend, trial, *, workflow="pick"):
+    with session(root, backend, OfflineValidator(), trial, workflow=workflow) as rt:
         result = run_task(rt)
         run_id = rt.task["run_id"]
     events = [e for e in map(json.loads, (root / "runtime/history.jsonl").read_text().splitlines())
               if e["run_id"] == run_id]
-    return dict(run_id=run_id, status=result.status, reason=result.reason, **summarize(events))
+    stages = [e["result"] for e in events if e["action"] == "stage_result"]
+    report = dict(run_id=run_id, status=result.status, reason=result.reason,
+                  attempts=len(stages), reused=sum(s["reused"] for s in stages))
+    report["actions"] = [e["params"].get("waypoint", e["action"]) for e in events
+                         if e["action"] in ("open_gripper", "move_ee_absolute", "close_gripper", "return_home")]
+    if result.status == "SUCCESS":
+        report.update(result.artifacts[rt.stages[-1]]["artifacts"])
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--trial", type=int, choices=TARGETS, default=1)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pick-only", dest="workflow", action="store_const", const="pick", help="只回放抓取阶段")
+    mode.add_argument("--workflow", choices=WORKFLOWS)
+    parser.set_defaults(workflow="pick")
     parser.add_argument("--record", type=Path, help="new directory for synthetic runs")
     parser.add_argument("--replay", type=Path, help="session root with runtime and knowledge")
     parser.add_argument("--run-id")
@@ -53,12 +67,13 @@ def main():
             history = args.replay / "runtime/history.jsonl"
             with history.open() as log:
                 events = [e for e in map(json.loads, log)
-                          if e["run_id"] == args.run_id and e["action"] != "stage_result"]
+                          if e["run_id"] == args.run_id and e["action"] != "stage_result"
+                          and (args.workflow != "pick" or e["phase"] == "A_PICK")]
             if not events or events[0]["result"]["calibration_id"] != calibration["calibration_id"]:
                 parser.error("missing recording or wrong calibration")
             prepare(root, calibration)
             backend = Replay(events)
-            result = evaluate(root, backend, events[0]["trial"])
+            result = evaluate(root, backend, events[0]["trial"], workflow=args.workflow)
             if result["status"] == "SUCCESS" and next(backend.events, None):
                 raise ValueError("unconsumed events")
         else:
@@ -66,10 +81,7 @@ def main():
                 args.record.mkdir()
                 root = args.record
             prepare(root, simulated_calibration(args.trial))
-            result = evaluate(root, Simulation(), args.trial)
-            if result["status"] == "SUCCESS":
-                print(json.dumps(result))
-                result = evaluate(root, Simulation(), args.trial)
+            result = evaluate(root, Simulation(), args.trial, workflow=args.workflow)
         print(json.dumps(result))
         if result["status"] != "SUCCESS":
             raise SystemExit(1)

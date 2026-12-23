@@ -13,7 +13,6 @@
     "length": "m",
     "angle": "rad",
     "time": "s",
-    "volume": "mL",
     "quaternion": "xyzw"
   },
   "frames": {
@@ -25,6 +24,20 @@
     "T_base_head_provider": null,
     "T_left_ee_wrist": null,
     "T_right_ee_wrist": null
+  },
+  "arms": {
+    "left": {
+      "home_joints_rad": null,
+      "home_tolerance_rad": null,
+      "approach_ee_m": null,
+      "lift_arm_m": null
+    },
+    "right": {
+      "home_joints_rad": null,
+      "home_tolerance_rad": null,
+      "approach_ee_m": null,
+      "lift_arm_m": null
+    }
   },
   "cameras": {
     "head": {
@@ -55,60 +68,26 @@
       "xy_yaw": null,
       "local_reference": null,
       "repeatability_m_rad": null
-    },
-    "B": {
-      "map_id": null,
-      "xy_yaw": null,
-      "local_reference": null,
-      "repeatability_m_rad": null
     }
   },
   "bottles": {
     "blue": {
       "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
+      "T_ee_bottle": null
     },
     "red": {
       "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
+      "T_ee_bottle": null
     },
     "green": {
       "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
+      "T_ee_bottle": null
     },
     "yellow": {
       "T_tray_A_bottle": null,
-      "T_ee_bottle": null,
-      "spout_in_ee_m": null,
-      "fill_range_mL": null
+      "T_ee_bottle": null
     }
   },
-  "cylinder": {
-    "rim_in_tray_B_m": null,
-    "inner_diameter_m": null,
-    "capacity_mL": null,
-    "graduation_mL": null,
-    "upright_check": null
-  },
-  "liquid_readout": {
-    "camera": null,
-    "view_reference": null,
-    "levels_px_mL": [],
-    "error_bound_mL": null,
-    "settling_s": null,
-    "color_models": {
-      "blue": null,
-      "red": null,
-      "green": null
-    }
-  },
-  "pour_profiles": [],
   "controller": {
     "limits_source": null,
     "stop_procedure": null,
